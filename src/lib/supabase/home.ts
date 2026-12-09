@@ -1,8 +1,10 @@
 import { supabase } from './client';
-import { HomeSection, HeroBannerSlide, HeaderAnnouncement, Coupon, HeaderSettings } from '../../types';
+import { hostingerStoreEnabled, storeRequest } from '../hostinger/store';
+import { HomeSection, HeroBannerSlide, HeaderAnnouncement, Coupon, HeaderSettings, StoreInfo, WeeklyHighlights } from '../../types';
 import { DbHomeSection, DbHeroBanner, DbHeaderAnnouncement, DbCoupon, DbStoreSettings } from './types';
 
 export const fetchHomeSections = async (): Promise<HomeSection[]> => {
+  if (hostingerStoreEnabled) return storeRequest<HomeSection[]>('home-sections', undefined, false);
   const { data: dbSections, error } = await supabase
     .from('home_sections')
     .select(`
@@ -30,6 +32,7 @@ export const fetchHomeSections = async (): Promise<HomeSection[]> => {
 };
 
 export const fetchHeroBanners = async (): Promise<HeroBannerSlide[]> => {
+  if (hostingerStoreEnabled) return storeRequest<HeroBannerSlide[]>('hero-banners', undefined, false);
   const { data, error } = await supabase
     .from('hero_banners')
     .select('*')
@@ -106,7 +109,8 @@ export const fetchCoupons = async (): Promise<Coupon[]> => {
   }));
 };
 
-export const fetchStoreSettings = async (): Promise<{ logoUrl: string | null; headerSettings: HeaderSettings | null }> => {
+export const fetchStoreSettings = async (): Promise<{ logoUrl: string | null; headerSettings: HeaderSettings | null; weeklyHighlights?: WeeklyHighlights; storeInfo?: StoreInfo; announcements?: HeaderAnnouncement[] }> => {
+  if (hostingerStoreEnabled) return storeRequest('store-settings', undefined, false);
   const { data, error } = await supabase
     .from('store_settings')
     .select('*')
@@ -124,6 +128,7 @@ export const fetchStoreSettings = async (): Promise<{ logoUrl: string | null; he
 };
 
 export const saveStoreSettingsInDb = async (siteLogoUrl?: string, headerSettings?: HeaderSettings) => {
+  if (hostingerStoreEnabled) return storeRequest('store-settings', { logoUrl: siteLogoUrl, headerSettings });
   const payload: Partial<DbStoreSettings> = {
     id: 'default',
     updated_at: new Date().toISOString(),
@@ -136,6 +141,7 @@ export const saveStoreSettingsInDb = async (siteLogoUrl?: string, headerSettings
 };
 
 export const saveHomeSectionInDb = async (section: HomeSection, displayOrder = 0) => {
+  if (hostingerStoreEnabled) return storeRequest('home-sections', { section, displayOrder });
   const { error: secErr } = await supabase.from('home_sections').upsert([
     {
       id: section.id,
@@ -167,11 +173,13 @@ export const saveHomeSectionInDb = async (section: HomeSection, displayOrder = 0
 };
 
 export const deleteHomeSectionFromDb = async (id: string) => {
+  if (hostingerStoreEnabled) return storeRequest('remove-home-section', { id });
   await supabase.from('home_section_products').delete().eq('section_id', id);
   await supabase.from('home_sections').delete().eq('id', id);
 };
 
 export const saveHeroBannersInDb = async (banners: HeroBannerSlide[]) => {
+  if (hostingerStoreEnabled) return storeRequest('hero-banners', { banners });
   for (let idx = 0; idx < banners.length; idx++) {
     const b = banners[idx];
     const payload: any = {

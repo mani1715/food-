@@ -436,3 +436,15 @@ verify_jwt = true
 
 [functions.cleanup-unpaid-orders]
 verify_jwt = true
+
+# NimbusPost shipment operations require a Supabase session. The webhook is
+# authenticated by its dedicated shared-secret header and provider-side status
+# verification, so it must accept provider requests without a Supabase JWT.
+[functions.nimbuspost-serviceability]
+verify_jwt = true
+
+[functions.create-nimbuspost-shipment]
+verify_jwt = true
+
+[functions.nimbuspost-webhook]
+verify_jwt = false

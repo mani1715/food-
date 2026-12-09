@@ -43,7 +43,7 @@ const SectionEditor: React.FC<{
   onSelectAllInCat: (secId: string, catName: string) => void;
   onDeselectAllInCat: (secId: string, catName: string) => void;
   onToggleVisible: (secId: string, enabled: boolean) => void;
-  onSave: (secId: string, updates: Partial<HomeSection>) => void;
+  onSave: (secId: string, updates: Partial<HomeSection>) => Promise<boolean>;
   onDelete: (secId: string) => void;
   onMoveUp: (secId: string) => void;
   onMoveDown: (secId: string) => void;
@@ -95,13 +95,13 @@ const SectionEditor: React.FC<{
     setIsDirty(false);
   }, [sec.id, sec.title, sec.badge, sec.subtitle]);
 
-  const handleSave = () => {
-    onSave(sec.id, {
+  const handleSave = async () => {
+    const saved = await onSave(sec.id, {
       badge: draftBadge.trim(),
       title: draftTitle.trim() || sec.title,
       subtitle: draftSubtitle.trim(),
     });
-    setIsDirty(false);
+    if (saved) setIsDirty(false);
   };
 
   // Efficient Category count calculation in single pass

@@ -1,6 +1,7 @@
 import React, { useState, Suspense, lazy } from 'react';
-import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { BrowserRouter, Navigate, Routes, Route, useLocation } from 'react-router-dom';
 import { AppProvider, useApp } from './context/AppContext';
+import { ProtectedRoute } from './components/ProtectedRoute';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
 // Scroll Restoration and Smooth Page Transition Component
@@ -52,12 +53,15 @@ const ScrollRestorationManager: React.FC = () => {
     };
 
     window.addEventListener('scroll', handleScroll, { passive: true });
-    window.addEventListener('beforeunload', () => {
-      sessionStorage.setItem('scroll_pos_' + currentKey, window.scrollY.toString());
-    });
+    const savePosition = () => {
+      try { sessionStorage.setItem('scroll_pos_' + currentKey, window.scrollY.toString()); } catch { /* Storage may be unavailable. */ }
+    };
+    window.addEventListener('beforeunload', savePosition);
 
     return () => {
+      clearTimeout(timeoutId);
       window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('beforeunload', savePosition);
     };
   }, [location.pathname, location.search]);
 
@@ -98,6 +102,10 @@ const RefundPolicyPage = lazy(() => import('./pages/customer/RefundPolicyPage').
 const NotFoundPage = lazy(() => import('./pages/customer/NotFoundPage').then(m => ({ default: m.NotFoundPage })));
 const AdminDashboardPage = lazy(() => import('./pages/admin/AdminDashboardPage').then(m => ({ default: m.AdminDashboardPage })));
 
+const AuthPage = lazy(() => import('./pages/customer/AuthPage').then(m => ({ default: m.AuthPage })));
+const HostingerAuthPage = lazy(() => import('./pages/customer/HostingerAuthPage'));
+const nativeCustomerAuth = import.meta.env.VITE_HOSTINGER_STORE === 'true';
+
 // Loading Fallback Component
 const RouteLoadingFallback: React.FC = () => (
   <div className="min-h-[50vh] flex flex-col items-center justify-center p-6 space-y-3">
@@ -107,7 +115,9 @@ const RouteLoadingFallback: React.FC = () => (
 );
 
 const MainLayout: React.FC = () => {
-  const { toasts, removeToast } = useApp();
+  const { toasts, removeToast, siteLogo } = useApp();
+  const [showOpeningLogo, setShowOpeningLogo] = useState(() =>
+    !window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const location = useLocation();
   const [isSearchOpen, setIsSearchOpen] = useState(false);
 
@@ -115,6 +125,11 @@ const MainLayout: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-white text-black font-sans selection:bg-black selection:text-white pb-16 lg:pb-0">
+      {showOpeningLogo && <div aria-hidden="true" className="opening-logo"
+        onAnimationEnd={event => { if (event.target === event.currentTarget) setShowOpeningLogo(false); }}>
+        <img src={siteLogo || '/aishu-logo.png'} alt="" width="80" height="80"
+          onError={() => setShowOpeningLogo(false)} />
+      </div>}
       
       {/* 1. Customer Announcement Bar */}
       {!isAdminRoute && <AnnouncementBar />}
@@ -135,10 +150,20 @@ const MainLayout: React.FC = () => {
             <Route path="/our-process" element={<OurProcessPage />} />
             <Route path="/sourcing" element={<RegionalSourcingPage />} />
             <Route path="/quality-promise" element={<QualityPromisePage />} />
-            <Route path="/wishlist" element={<WishlistPage />} />
-            <Route path="/orders" element={<OrdersPage />} />
+            <Route path="/login" element={nativeCustomerAuth ? <HostingerAuthPage mode="login" /> : <AuthPage />} />
+            <Route path="/register" element={nativeCustomerAuth ? <HostingerAuthPage mode="register" /> : <AuthPage initialMode="signup" />} />
+            <Route path="/forgot-password" element={nativeCustomerAuth ? <HostingerAuthPage mode="recover" /> : <AuthPage initialMode="forgot" />} />
+            <Route path="/reset-password" element={nativeCustomerAuth ? <Navigate to="/forgot-password" replace /> : <AuthPage recovery />} />
+            <Route path="/auth/reset-password" element={<AuthPage recovery />} />
+            <Route element={<ProtectedRoute />}>
+              <Route path="/wishlist" element={<WishlistPage />} />
+              <Route path="/profile" element={<CustomerProfilePage />} />
+              <Route path="/account" element={<CustomerProfilePage />} />
+              {nativeCustomerAuth && <Route path="/account/change-password" element={<HostingerAuthPage mode="change-password" />} />}
+              {nativeCustomerAuth && <Route path="/account/recovery-code" element={<HostingerAuthPage mode="recovery-code" />} />}
+              <Route path="/orders" element={<OrdersPage />} />
+            </Route>
             <Route path="/track-order" element={<TrackOrderPage />} />
-            <Route path="/profile" element={<CustomerProfilePage />} />
             <Route path="/categories" element={<CategoriesPage />} />
             <Route path="/help" element={<HelpSupportPage />} />
             <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />

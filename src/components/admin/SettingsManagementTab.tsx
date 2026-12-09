@@ -1,3 +1,4 @@
+import { hostingerStoreEnabled } from '../../lib/hostinger/store';
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
@@ -57,6 +58,7 @@ export const SettingsManagementTab: React.FC = () => {
 
   // Temporary visual feedback state for save buttons
   const [savedSections, setSavedSections] = useState<Record<string, boolean>>({});
+  const [isSavingPaymentPolicy, setIsSavingPaymentPolicy] = useState(false);
 
   const showSaveSuccess = (sectionKey: string) => {
     setSavedSections((prev) => ({ ...prev, [sectionKey]: true }));
@@ -96,9 +98,9 @@ export const SettingsManagementTab: React.FC = () => {
   // Reset Confirmation Modal State
   const [showResetConfirm, setShowResetConfirm] = useState(false);
 
-  const handleSaveBusinessProfile = (e: React.FormEvent) => {
+  const handleSaveBusinessProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateStoreInfo({
+    const saved = await updateStoreInfo({
       storeName: draftStoreName.trim(),
       tagline: draftTagline.trim(),
       supportEmail: draftSupportEmail.trim(),
@@ -107,27 +109,27 @@ export const SettingsManagementTab: React.FC = () => {
       fssaiNumber: draftFssaiNumber.trim(),
       gstin: draftGstin.trim(),
     });
-    showSaveSuccess('profile');
+    if (saved) showSaveSuccess('profile');
   };
 
-  const handleSaveCheckoutRules = (e: React.FormEvent) => {
+  const handleSaveCheckoutRules = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateStoreInfo({
+    const saved = await updateStoreInfo({
       minOrderAmount: Number(draftMinOrder) || 0,
       freeShippingThreshold: Number(draftFreeShipping) || 0,
       codEnabled: draftCodEnabled,
       deliveryTimeNotice: draftDeliveryNotice.trim(),
     });
-    showSaveSuccess('checkout');
+    if (saved) showSaveSuccess('checkout');
   };
 
-  const handleSaveOperationalStatus = (e: React.FormEvent) => {
+  const handleSaveOperationalStatus = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateStoreInfo({
+    const saved = await updateStoreInfo({
       orderAcceptanceStatus: draftAcceptanceStatus,
       vacationNotice: draftVacationNotice.trim(),
     });
-    showSaveSuccess('operations');
+    if (saved) showSaveSuccess('operations');
   };
 
   const handleCreateStoreAdminSubmit = (e: React.FormEvent) => {
@@ -238,7 +240,7 @@ export const SettingsManagementTab: React.FC = () => {
             { id: 'team', label: 'Team Access (RBAC)', icon: <Users className="w-3.5 h-3.5" /> },
             { id: 'system', label: 'Data & Maintenance', icon: <RotateCcw className="w-3.5 h-3.5" /> },
             ...(isSuperAdmin ? [{ id: 'superadmin', label: '👑 Master Governance', icon: <Crown className="w-3.5 h-3.5" /> }] : []),
-          ].map((tab) => {
+          ].filter(tab => !hostingerStoreEnabled || !['team','superadmin'].includes(tab.id)).map((tab) => {
             const isActive = activeSubTab === tab.id;
             return (
               <button
@@ -262,7 +264,7 @@ export const SettingsManagementTab: React.FC = () => {
       <div className="space-y-8">
 
         {/* 👑 MEGA SUPER ADMIN MASTER CONTROL (EXCLUSIVE & PRIVATE FOR ROOT SUPER ADMIN) */}
-        {isSuperAdmin && shouldShowSection('superadmin') && (
+        {!hostingerStoreEnabled && isSuperAdmin && shouldShowSection('superadmin') && (
           <div className="bg-gradient-to-br from-neutral-900 via-black to-neutral-950 text-white border-2 border-amber-500/60 rounded-3xl p-6 sm:p-8 shadow-modal space-y-6 relative overflow-hidden">
             <div className="absolute top-0 right-0 w-96 h-96 bg-amber-500/10 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20"></div>
 
@@ -591,21 +593,42 @@ export const SettingsManagementTab: React.FC = () => {
               {/* Payment Methods Toggles */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {/* Master Online Gateway Toggle */}
-                <div className="p-4 rounded-2xl border border-neutral-200 bg-neutral-50 flex items-center justify-between gap-3">
+                <div className={`p-4 rounded-2xl border transition-all flex items-center justify-between gap-3 ${
+                  paymentEnabled ? 'border-emerald-200 bg-emerald-50/50' : 'border-rose-200 bg-rose-50/50'
+                }`}>
                   <div>
-                    <span className="text-xs font-extrabold text-black block">Online Payments (UPI, Cards, NetBanking)</span>
-                    <span className="text-[11px] text-neutral-500 font-normal mt-0.5 block">
-                      {paymentEnabled ? 'Razorpay live checkout accepting UPI, GPay, PhonePe, Cards.' : 'Online payment checkout disabled.'}
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-extrabold text-black block">Online Payments (Razorpay Master Switch)</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                        paymentEnabled ? 'bg-emerald-600 text-white' : 'bg-rose-600 text-white'
+                      }`}>
+                        {paymentEnabled ? 'ALLOWED' : 'DENIED'}
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-neutral-600 font-normal mt-1 block max-w-md">
+                      {paymentEnabled
+                        ? 'Online payment gateway is ALLOWED. Real transactions via UPI, Cards, and NetBanking will be processed.'
+                        : 'Online payments are DENIED. Customers are restricted to Cash on Delivery (COD) until you turn this on.'}
                     </span>
                   </div>
                   <button
                     type="button"
-                    onClick={() => setPaymentEnabled(!paymentEnabled)}
-                    className={`px-3.5 py-2 text-xs font-extrabold rounded-xl transition-all cursor-pointer shrink-0 shadow-xs ${
-                      paymentEnabled ? 'bg-black text-white' : 'bg-rose-100 text-rose-800 border border-rose-300'
+                    disabled={hostingerStoreEnabled || isSavingPaymentPolicy}
+                    onClick={async () => {
+                      setIsSavingPaymentPolicy(true);
+                      try {
+                        await setPaymentEnabled(!paymentEnabled);
+                      } finally {
+                        setIsSavingPaymentPolicy(false);
+                      }
+                    }}
+                    className={`px-4 py-2.5 text-xs font-black rounded-xl transition-all cursor-pointer shrink-0 shadow-sm disabled:opacity-60 disabled:cursor-wait ${
+                      paymentEnabled
+                        ? 'bg-emerald-700 hover:bg-emerald-800 text-white'
+                        : 'bg-rose-700 hover:bg-rose-800 text-white'
                     }`}
                   >
-                    {paymentEnabled ? 'ACTIVE ✓' : 'DISABLED ✕'}
+                    {hostingerStoreEnabled ? 'COD only on Hostinger' : isSavingPaymentPolicy ? 'SAVING…' : paymentEnabled ? 'SWITCH TO DENY ✕' : 'SWITCH TO ALLOW ✓'}
                   </button>
                 </div>
 
@@ -759,7 +782,7 @@ export const SettingsManagementTab: React.FC = () => {
         )}
 
         {/* 4. SUB-ADMIN TEAM & ROLE-BASED ACCESS CONTROL (RBAC) */}
-        {shouldShowSection('team') && (
+        {!hostingerStoreEnabled && shouldShowSection('team') && (
           <div className="bg-white border border-neutral-200 rounded-3xl p-6 sm:p-8 shadow-subtle space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-neutral-100 pb-4">
               <div className="flex items-center gap-3">

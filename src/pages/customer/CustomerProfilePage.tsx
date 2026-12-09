@@ -1,6 +1,8 @@
+import { signOutUser } from '../../lib/supabase/auth';
+import { hostingerStoreEnabled } from '../../lib/hostinger/store';
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ShoppingBag, Heart, MapPin, Edit2, LogOut, X, Plus, Trash2, Home, Briefcase, Check, Navigation } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -40,21 +42,21 @@ export const CustomerProfilePage: React.FC = () => {
   const [newPincode, setNewPincode] = useState('500033');
   const [isDetecting, setIsDetecting] = useState(false);
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateUserProfile({ name, email, phone });
-    addToast('Profile Updated ✅', 'Your account details have been saved.', 'success');
+    try { await updateUserProfile({ name, email, phone }); }
+    catch { addToast('Profile could not be saved', 'Please check your details and try again.', 'error'); return; }
     setIsEditing(false);
   };
 
-  const handleLogout = () => {
-    updateUserProfile({
-      name: 'Customer',
-      email: '',
-      phone: '',
-      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=200&auto=format&fit=crop',
-    });
-    addToast('Signed Out', 'You have been signed out of your account.', 'info');
+  const handleLogout = async () => {
+    try {
+      await signOutUser();
+      navigate('/login', { replace: true });
+      addToast('Signed Out', 'You have been signed out of your account.', 'info');
+    } catch {
+      addToast('Sign out failed', 'Please try again.', 'error');
+    }
   };
 
   // Auto-Detect GPS Location for Add Address Form
@@ -114,16 +116,16 @@ export const CustomerProfilePage: React.FC = () => {
     );
   };
 
-  const handleAddAddressSubmit = (e: React.FormEvent) => {
+  const handleAddAddressSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newAddress.trim() || !newCity.trim() || !newPincode.trim()) return;
 
-    addLocation({
+    try { await addLocation({
       label: newLabel,
       address: newAddress,
       city: newCity,
       pincode: newPincode,
-    });
+    }); } catch { addToast('Address could not be saved', 'Please check the address and try again.', 'error'); return; }
 
     setShowAddAddressModal(false);
     setNewAddress('');
@@ -276,12 +278,13 @@ export const CustomerProfilePage: React.FC = () => {
       </div>
 
       {/* Logout */}
+      {hostingerStoreEnabled && <nav className="flex flex-wrap gap-4 text-sm underline" aria-label="Account security">
+        <Link to="/account/change-password">Change password</Link>
+        <Link to="/account/recovery-code">Create recovery code</Link>
+      </nav>}
       <div className="pt-4 border-t border-neutral-200">
         <button
-          onClick={() => {
-            addToast('Signed Out', 'Signed out of account.', 'info');
-            navigate('/');
-          }}
+          onClick={handleLogout}
           className="w-full py-4 bg-neutral-100 hover:bg-black hover:text-white text-black text-xs font-bold rounded-2xl transition-all flex items-center justify-center gap-2 border border-neutral-300 cursor-pointer"
         >
           <LogOut className="w-4 h-4" />
@@ -320,6 +323,7 @@ export const CustomerProfilePage: React.FC = () => {
                   <label className="block text-xs font-bold uppercase text-neutral-500 mb-1">Email</label>
                   <input
                     type="email"
+                    readOnly={hostingerStoreEnabled}
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     className="w-full p-3 rounded-2xl border border-neutral-300 text-xs font-bold"

@@ -5,6 +5,7 @@ import { ProductCard } from '../../components/ProductCard';
 import { RecentlyViewed } from '../../components/RecentlyViewed';
 import { useNavigate } from 'react-router-dom';
 import { Sparkles, ArrowRight, ShieldCheck, MapPin, BookOpen, Flame, Heart, CheckCircle2, Award, Zap, ChevronLeft, ChevronRight } from 'lucide-react';
+import { hostingerStoreEnabled } from '../../lib/hostinger/store';
 import { HeroBannerSlide } from '../../types';
 
 const heroSlides: HeroBannerSlide[] = [
@@ -57,7 +58,7 @@ export const HomePage: React.FC = () => {
   const activeHeroSlides =
     heroBanners && heroBanners.filter((b) => b.enabled).length > 0
       ? heroBanners.filter((b) => b.enabled)
-      : heroSlides;
+      : hostingerStoreEnabled ? [] : heroSlides;
 
   // Auto-scrolling Hero Banner effect (scrolls every 3 seconds)
   useEffect(() => {
@@ -103,7 +104,7 @@ export const HomePage: React.FC = () => {
     <div className="min-h-screen bg-white text-black font-sans space-y-10">
       
       {/* 1. HERO BANNER - SCENIC FULL-BLEED WITH DIRECT CLICK REDIRECTION & ADJUSTABLE ZOOM */}
-      <section
+      {activeHeroSlides.length > 0 && <section
         onClick={() => navigate(currentBanner.ctaLink || '/products')}
         className="relative overflow-hidden bg-black text-white min-h-[380px] sm:min-h-[500px] lg:min-h-[600px] flex items-center justify-center border-b border-neutral-800 cursor-pointer group"
       >
@@ -266,7 +267,7 @@ export const HomePage: React.FC = () => {
           ))}
         </div>
 
-      </section>
+      </section>}
 
       {/* 2. EXPLORE CATEGORIES (SIDE-BY-SIDE HORIZONTAL SCROLL) */}
       <section className="py-6 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto text-left space-y-4">

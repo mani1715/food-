@@ -28,3 +28,10 @@ dist-ssr
 
 # Deployment Archives
 *.zip
+
+.temp
+**/.temp
+
+hostinger/server/vendor/
+aishu-store*.ini
+aishu-store-config.php

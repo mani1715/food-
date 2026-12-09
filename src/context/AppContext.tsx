@@ -49,6 +49,7 @@ import {
   rateLimiter,
 } from '../utils/security';
 import { isSupabaseConfigured, isProductionEnv, supabase } from '../lib/supabase/client';
+import { hostingerStoreEnabled, storeRequest } from '../lib/hostinger/store';
 import {
   fetchAllProducts,
   fetchAllCategories,
@@ -85,7 +86,7 @@ import {
 import {
   fetchUserProfile,
   logoutSupabaseUser,
-  getCurrentSession,
+
   getCurrentAdminIdentityFromDb,
   getAdminRoleFromDb,
   manageStaffAccountInDb,
@@ -95,6 +96,7 @@ interface AppContextType {
   // Supabase State
   isSupabaseConnected: boolean;
   supabaseUser: any;
+  authLoading: boolean;
   adminAuthLoading: boolean;
   currentAdminIdentity: AdminSessionIdentity | null;
   hasPermission: (permission: AdminPermission | string) => boolean;
@@ -185,9 +187,9 @@ interface AppContextType {
       idempotencyKey?: string;
     }
   ) => Promise<Order>;
-  updateUserProfile: (profile: Partial<UserProfile>) => void;
+  updateUserProfile: (profile: Partial<UserProfile>) => Promise<void>;
   setCurrentLocation: (loc: UserLocation) => void;
-  addLocation: (loc: Omit<UserLocation, 'id'>) => void;
+  addLocation: (loc: Omit<UserLocation, 'id'>) => Promise<void>;
   deleteLocation: (id: string) => void;
   addToast: (title: string, message: string, type?: 'success' | 'error' | 'info') => void;
   removeToast: (id: string) => void;
@@ -203,11 +205,11 @@ interface AppContextType {
     imageScale?: number,
     panOffsetX?: number,
     panOffsetY?: number
-  ) => ProductCategory;
+  ) => Promise<ProductCategory | null>;
   updateCategory: (id: string, updated: Partial<ProductCategory>) => void;
   deleteCategory: (id: string) => void;
-  addProduct: (product: Omit<Product, 'id'> & { id?: string }) => Product;
-  updateProduct: (id: string, updated: Partial<Product>) => void;
+  addProduct: (product: Omit<Product, 'id'> & { id?: string }) => Promise<Product>;
+  updateProduct: (id: string, updated: Partial<Product>) => Promise<boolean>;
   deleteProduct: (id: string) => void;
   toggleProductBestSeller: (id: string) => void;
   toggleProductNewArrival: (id: string) => void;
@@ -216,15 +218,15 @@ interface AppContextType {
   removeProductDiscount: (id: string) => void;
   updateWeeklyHighlights: (highlights: WeeklyHighlights) => void;
   addHomeSection: (section: Omit<HomeSection, 'id'>) => void;
-  updateHomeSection: (id: string, updated: Partial<HomeSection>) => void;
+  updateHomeSection: (id: string, updated: Partial<HomeSection>) => Promise<boolean>;
   deleteHomeSection: (id: string) => void;
   toggleProductInHomeSection: (sectionId: string, productId: string) => void;
   moveHomeSection: (id: string, direction: 'up' | 'down') => void;
   setSectionProducts: (sectionId: string, productIds: string[]) => void;
   
   // Hero Banners & Announcements Admin
-  addHeroBanner: (banner: Omit<HeroBannerSlide, 'id'>) => void;
-  updateHeroBanner: (id: string, updated: Partial<HeroBannerSlide>) => void;
+  addHeroBanner: (banner: Omit<HeroBannerSlide, 'id'>) => Promise<boolean>;
+  updateHeroBanner: (id: string, updated: Partial<HeroBannerSlide>) => Promise<boolean>;
   deleteHeroBanner: (id: string) => void;
   addHeaderAnnouncement: (text: string) => void;
   updateHeaderAnnouncement: (id: string, updated: Partial<HeaderAnnouncement>) => void;
@@ -241,12 +243,12 @@ interface AppContextType {
   // Orders Admin
   updateOrderStatus: (orderId: string, status: Order['orderStatus'], notes?: string, deliveryDays?: number) => void;
   updatePaymentStatus: (orderId: string, paymentStatus: Order['paymentStatus']) => void;
-  cancelOrder: (orderId: string, reason: string, cancelledBy?: string) => void;
+  cancelOrder: (orderId: string, reason: string, cancelledBy?: string) => Promise<boolean>;
 
   // Store Settings & Controls Admin
   storeInfo: StoreInfo;
-  updateStoreInfo: (updated: Partial<StoreInfo>) => void;
-  setPaymentEnabled: (enabled: boolean) => void;
+  updateStoreInfo: (updated: Partial<StoreInfo>) => Promise<boolean>;
+  setPaymentEnabled: (enabled: boolean) => Promise<boolean>;
   updateHeaderSettings: (settings: Partial<HeaderSettings>) => void;
   exportStoreBackupJson: () => string;
   resetStoreToDefault: () => void;
@@ -265,6 +267,8 @@ interface AppContextType {
   deleteWhatsAppContact: (id: string) => void;
   addNewsletterSubscriber: (email: string) => void;
 }
+
+const EMPTY_LOCATION: UserLocation = { id: 'unselected', label: 'Select location', address: '', city: '', pincode: '' };
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
@@ -545,13 +549,14 @@ const INITIAL_MOCK_ORDERS: Order[] = [
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [isSupabaseConnected, setIsSupabaseConnected] = useState<boolean>(isSupabaseConfigured());
+  const [authLoading, setAuthLoading] = useState(true);
   const [supabaseUser, setSupabaseUser] = useState<any>(null);
 
   const [products, setProducts] = useState<Product[]>(() =>
-    getInitialState('aura_products', MOCK_PRODUCTS)
+    hostingerStoreEnabled ? [] : getInitialState('aura_products', MOCK_PRODUCTS)
   );
   const [categories, setCategories] = useState<ProductCategory[]>(() =>
-    getInitialState('aura_categories', MOCK_CATEGORIES)
+    hostingerStoreEnabled ? [] : getInitialState('aura_categories', MOCK_CATEGORIES)
   );
   const [siteLogo, setSiteLogo] = useState<string>(() => {
     const val = getInitialState<string>('aura_site_logo', '/aishu-logo.png');
@@ -562,7 +567,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem('aura_site_logo', siteLogo);
   }, [siteLogo]);
 
-  const updateSiteLogo = (logoUrl: string) => {
+  const updateSiteLogo = async (logoUrl: string) => {
+    if (hostingerStoreEnabled) {
+      try {
+        await saveStoreSettingsInDb(logoUrl);
+      } catch {
+        addToast('Logo update failed', 'The store could not save the logo.', 'error');
+        return;
+      }
+    }
     setSiteLogo(logoUrl);
     addToast('Store Logo Updated 🖼️', 'Site logo updated successfully.', 'success');
   };
@@ -570,43 +583,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     getInitialState('aura_cart', [])
   );
   const [wishlistProductIds, setWishlistProductIds] = useState<string[]>(() =>
-    getInitialState('aura_wishlist', ['prod-1', 'prod-6'])
+    []
   );
   const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>(() =>
     getInitialState('aura_recently_viewed', ['prod-1', 'prod-7'])
   );
   const [locations, setLocations] = useState<UserLocation[]>(() =>
-    getInitialState('aura_locations', MOCK_LOCATIONS)
+    []
   );
   const [currentLocation, setCurrentLocation] = useState<UserLocation>(() =>
-    getInitialState('aura_current_location', MOCK_LOCATIONS[0])
+    EMPTY_LOCATION
   );
   const [userProfile, setUserProfile] = useState<UserProfile>(() =>
-    getInitialState('aura_user_profile', MOCK_USER_PROFILE)
+    ({ ...MOCK_USER_PROFILE, name: 'Customer', email: '', phone: '' })
   );
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [weeklyHighlights, setWeeklyHighlights] = useState<WeeklyHighlights>(() =>
     getInitialState('aura_weekly_highlights', MOCK_WEEKLY_HIGHLIGHTS)
   );
   const [homeSections, setHomeSections] = useState<HomeSection[]>(() =>
-    getInitialState('aura_home_sections', DEFAULT_HOME_SECTIONS)
+    hostingerStoreEnabled ? [] : getInitialState('aura_home_sections', DEFAULT_HOME_SECTIONS)
   );
   const [heroBanners, setHeroBanners] = useState<HeroBannerSlide[]>(() =>
-    getInitialState('aura_hero_banners', MOCK_HERO_BANNERS)
+    hostingerStoreEnabled ? [] : getInitialState('aura_hero_banners', MOCK_HERO_BANNERS)
   );
   const [headerAnnouncements, setHeaderAnnouncements] = useState<HeaderAnnouncement[]>(() =>
     getInitialState('aura_header_announcements', MOCK_HEADER_ANNOUNCEMENTS)
   );
   const [coupons, setCoupons] = useState<Coupon[]>(() =>
-    getInitialState('aura_coupons', MOCK_COUPONS)
+    hostingerStoreEnabled ? [] : getInitialState('aura_coupons', MOCK_COUPONS)
   );
   const [cartOffers, setCartOffers] = useState<CartOffer[]>(() =>
-    getInitialState('aura_cart_offers', MOCK_CART_OFFERS)
+    hostingerStoreEnabled ? [] : getInitialState('aura_cart_offers', MOCK_CART_OFFERS)
   );
 
   // Load data from Supabase when configured
   useEffect(() => {
-    if (!isSupabaseConfigured()) return;
+    if (!hostingerStoreEnabled && !isSupabaseConfigured()) {
+      setAuthLoading(false);
+      setAdminAuthLoading(false);
+      return;
+    }
 
     let isMounted = true;
 
@@ -625,12 +642,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ] = await Promise.allSettled([
           fetchAllProducts(),
           fetchAllCategories(),
-          fetchAllOrders(),
+          Promise.resolve([] as Order[]),
           fetchHomeSections(),
           fetchHeroBanners(),
-          fetchHeaderAnnouncements(),
-          fetchCoupons(),
-          fetchStockHistoryLogs(),
+          hostingerStoreEnabled ? Promise.resolve([]) : fetchHeaderAnnouncements(),
+          hostingerStoreEnabled ? Promise.resolve([]) : fetchCoupons(),
+          hostingerStoreEnabled ? Promise.resolve([]) : fetchStockHistoryLogs(),
           fetchStoreSettings(),
         ]);
 
@@ -639,16 +656,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (dbProductsResult.status === 'fulfilled') {
           setProducts(dbProductsResult.value);
         }
-        if (dbCategoriesResult.status === 'fulfilled' && dbCategoriesResult.value.length > 0) {
+        if (dbCategoriesResult.status === 'fulfilled' && (hostingerStoreEnabled || dbCategoriesResult.value.length > 0)) {
           setCategories(dbCategoriesResult.value);
         }
         if (dbOrdersResult.status === 'fulfilled' && dbOrdersResult.value && dbOrdersResult.value.length > 0) {
           setOrders(dbOrdersResult.value);
         }
-        if (dbSectionsResult.status === 'fulfilled' && dbSectionsResult.value.length > 0) {
+        if (dbSectionsResult.status === 'fulfilled' && (hostingerStoreEnabled || dbSectionsResult.value.length > 0)) {
           setHomeSections(dbSectionsResult.value);
         }
-        if (dbBannersResult.status === 'fulfilled' && dbBannersResult.value.length > 0) {
+        if (dbBannersResult.status === 'fulfilled' && (hostingerStoreEnabled || dbBannersResult.value.length > 0)) {
           const localBanners = getInitialState<HeroBannerSlide[]>('aura_hero_banners', []);
           const merged = dbBannersResult.value.map((dbBanner) => {
             const local = localBanners.find((lb) => lb.id === dbBanner.id);
@@ -671,6 +688,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setStockHistoryLogs(dbLogsResult.value);
         }
         if (dbSettingsResult.status === 'fulfilled' && dbSettingsResult.value) {
+          const settings = dbSettingsResult.value;
+          if (settings.storeInfo) setStoreInfo({ ...DEFAULT_STORE_INFO, ...settings.storeInfo });
+          if (settings.weeklyHighlights) setWeeklyHighlights(settings.weeklyHighlights);
+          if (settings.announcements) setHeaderAnnouncements(settings.announcements);
           if (dbSettingsResult.value.logoUrl) setSiteLogo(dbSettingsResult.value.logoUrl);
           if (dbSettingsResult.value.headerSettings) setHeaderSettings(dbSettingsResult.value.headerSettings);
         }
@@ -681,99 +702,143 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     loadSupabaseData();
 
-    // Subscribe to Auth State Changes & Verify Admin Session
-    const resolveAdminSession = async (user: any) => {
-      if (!user) {
-        setIsAdminAuthenticated(false);
-        setCurrentAdminRole(null);
-        setCurrentAdminEmail(null);
-        setCurrentAdminIdentity(null);
-        setAdminAuthLoading(false);
-        return;
-      }
-
+    // Defer network work outside the Supabase auth lock. A revision prevents
+    // requests from a previous user/session repopulating protected state.
+    let revision = 0;
+    let currentUserId: string | null | undefined;
+    const resetAdmin = () => {
+      setIsAdminAuthenticated(false);
+      setCurrentAdminRole(null);
+      setCurrentAdminEmail(null);
+      setCurrentAdminIdentity(null);
+    };
+    if (hostingerStoreEnabled) {
+      const refreshCustomer = async () => {
+        const version = ++revision;
+        try {
+          const { user } = await storeRequest<{ user: { id: string; email: string } | null }>('auth-session', undefined, false);
+          const [profile, history, addresses] = user ? await Promise.all([
+            fetchUserProfile(user.id), fetchAllOrders(), storeRequest<UserLocation[]>('addresses'),
+          ]) : [null, [], []];
+          if (!isMounted || version !== revision) return;
+          setSupabaseUser(user);
+          setOrders(history);
+          setLocations(addresses);
+          if (user?.id !== currentUserId) {
+            setCurrentLocation(addresses[0] ?? EMPTY_LOCATION);
+            setWishlistProductIds(user ? getInitialState('aura_wishlist_' + user.id, []) : []);
+          }
+          currentUserId = user?.id;
+          setUserProfile({ ...MOCK_USER_PROFILE, id: user?.id ?? '', name: profile?.full_name ?? 'Customer',
+            email: user?.email ?? '', phone: profile?.phone_number ?? '', role: 'customer' });
+        } catch {
+          if (isMounted && version === revision) {
+            currentUserId = null;
+            setSupabaseUser(null); setOrders([]); setLocations([]); setCurrentLocation(EMPTY_LOCATION); setWishlistProductIds([]);
+            setUserProfile({ ...MOCK_USER_PROFILE, name: 'Customer', email: '', phone: '' });
+          }
+        } finally {
+          if (isMounted && version === revision) setAuthLoading(false);
+        }
+      };
+      void refreshCustomer();
+      window.addEventListener('focus', refreshCustomer);
+      let staffVersion = 0;
+      const subscription = isSupabaseConfigured() ? supabase.auth.onAuthStateChange((_event, session) => {
+        const version = ++staffVersion;
+        resetAdmin();
+        setStockHistoryLogs([]);
+        setAdminAuthLoading(Boolean(session));
+        if (session) setTimeout(async () => {
+          try {
+            const identity = await getCurrentAdminIdentityFromDb();
+            if (!isMounted || version !== staffVersion || !identity?.isActive) return;
+            setIsAdminAuthenticated(true); setCurrentAdminRole(identity.role);
+            setCurrentAdminEmail(identity.email); setCurrentAdminIdentity(identity);
+            if (identity.role !== 'sub_admin' || identity.permissions.includes('inventory.read') || identity.permissions.includes('*')) {
+              storeRequest<StockHistoryLog[]>('stock-history').then(rows => {
+                if (isMounted && version === staffVersion) setStockHistoryLogs(rows);
+              }).catch(() => {});
+            }
+          } finally {
+            if (isMounted && version === staffVersion) setAdminAuthLoading(false);
+          }
+        }, 0);
+      }).data.subscription : null;
+      if (!subscription) setAdminAuthLoading(false);
+      return () => {
+        isMounted = false;
+        window.removeEventListener('focus', refreshCustomer);
+        subscription?.unsubscribe();
+      };
+    }
+    const syncSession = async (user: any, version: number, changed: boolean) => {
+      const current = () => isMounted && version === revision;
       try {
-        const identity = await getCurrentAdminIdentityFromDb();
-        if (identity && identity.isActive) {
+        if (!user) return;
+        const { data, error } = await supabase.auth.getUser();
+        if (!current()) return;
+        if (error || data.user?.id !== user.id) {
+          setSupabaseUser(null);
+          resetAdmin();
+          return;
+        }
+        const [profile, identity, dbOrders, dbAddresses] = await Promise.all([
+          fetchUserProfile(user.id), getCurrentAdminIdentityFromDb(), fetchAllOrders(),
+          hostingerStoreEnabled ? storeRequest<UserLocation[]>('addresses') : Promise.resolve(null),
+        ]);
+        if (!current()) return;
+        if (changed) {
+          setWishlistProductIds(getInitialState('aura_wishlist_' + user.id, []));
+          setLocations(dbAddresses ?? getInitialState('aura_locations_' + user.id, []));
+          setCurrentLocation(getInitialState('aura_current_location_' + user.id, EMPTY_LOCATION));
+        }
+        setSupabaseUser(data.user);
+        setUserProfile({
+          ...MOCK_USER_PROFILE, id: user.id,
+          name: profile?.full_name || user.user_metadata?.full_name || 'Customer',
+          email: user.email || '', phone: profile?.phone_number || '',
+          role: profile?.role || 'customer',
+        });
+        setOrders(dbOrders);
+        if (identity?.isActive) {
           setIsAdminAuthenticated(true);
           setCurrentAdminRole(identity.role);
           setCurrentAdminEmail(identity.email);
           setCurrentAdminIdentity(identity);
-        } else {
-          const roleRow = await getAdminRoleFromDb(user.id);
-          if (roleRow && roleRow.status === 'active') {
-            const resolved: AdminSessionIdentity = {
-              userId: user.id,
-              email: user.email || '',
-              name: user.email?.split('@')[0] || 'Admin',
-              role: roleRow.role,
-              status: roleRow.status,
-              allowedTabs: roleRow.allowed_tabs || [],
-              permissions: roleRow.permissions || [],
-            };
-            setIsAdminAuthenticated(true);
-            setCurrentAdminRole(roleRow.role);
-            setCurrentAdminEmail(user.email || null);
-            setCurrentAdminIdentity(resolved);
-          } else {
-            setIsAdminAuthenticated(false);
-            setCurrentAdminRole(null);
-            setCurrentAdminEmail(null);
-            setCurrentAdminIdentity(null);
-          }
         }
-      } catch (err) {
-        console.warn('Could not resolve admin identity from database:', err);
-        setIsAdminAuthenticated(false);
-        setCurrentAdminRole(null);
-        setCurrentAdminEmail(null);
-        setCurrentAdminIdentity(null);
+      } catch {
+        if (current()) { setSupabaseUser(null); resetAdmin(); }
       } finally {
-        setAdminAuthLoading(false);
+        if (current()) { setAuthLoading(false); setAdminAuthLoading(false); }
       }
     };
-
-    // Initial check on mount
-    getCurrentSession().then((session) => {
-      if (isMounted) {
-        if (session?.user) {
-          setSupabaseUser(session.user);
-          resolveAdminSession(session.user);
-        } else {
-          setAdminAuthLoading(false);
-        }
-      }
-    });
-
-    const { data: authSub } = supabase.auth.onAuthStateChange(async (event, session) => {
+    const { data: authSub } = supabase.auth.onAuthStateChange((event, session) => {
       if (!isMounted) return;
-
-      if (session?.user) {
-        setSupabaseUser(session.user);
-        const profile = await fetchUserProfile(session.user.id);
-        if (profile && isMounted) {
-          setUserProfile((prev) => ({
-            ...prev,
-            id: session.user.id,
-            name: profile.full_name || prev.name,
-            email: session.user.email || prev.email,
-            phone: profile.phone_number || prev.phone,
-            role: profile.role,
-          }));
-        }
-        await resolveAdminSession(session.user);
-      } else {
+      const version = ++revision;
+      const user = session?.user ?? null;
+      const changed = currentUserId !== (user?.id ?? null);
+      currentUserId = user?.id ?? null;
+      setAuthLoading(Boolean(user));
+      setAdminAuthLoading(Boolean(user));
+      resetAdmin();
+      if (changed || !user) {
         setSupabaseUser(null);
-        setIsAdminAuthenticated(false);
-        setCurrentAdminRole(null);
-        setCurrentAdminEmail(null);
-        setCurrentAdminIdentity(null);
-        setAdminAuthLoading(false);
+        setOrders([]);
+        setUserProfile({ ...MOCK_USER_PROFILE, name: 'Customer', email: '', phone: '' });
+        setLocations([]);
+        setCurrentLocation(EMPTY_LOCATION);
+        if (event !== 'INITIAL_SESSION') setWishlistProductIds([]);
       }
+      if (event === 'PASSWORD_RECOVERY') {
+        window.history.replaceState(null, '', '/auth/reset-password');
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      }
+      setTimeout(() => { if (isMounted && version === revision) void syncSession(user, version, changed); }, 0);
     });
-
     return () => {
       isMounted = false;
+      revision++;
       authSub.subscription.unsubscribe();
     };
   }, []);
@@ -834,7 +899,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [subAdmins]);
 
-  const updateHeaderSettings = (settings: Partial<HeaderSettings>) => {
+  async function confirmedSave(save: () => Promise<unknown>) {
+    try { await save(); return true; }
+    catch (error) {
+      addToast('Changes could not be saved', error instanceof Error ? error.message : 'Please try again.', 'error');
+      return false;
+    }
+  }
+
+  const updateHeaderSettings = async (settings: Partial<HeaderSettings>) => {
+    if (hostingerStoreEnabled) {
+      const updated = { ...headerSettings, ...settings };
+      if (!await confirmedSave(() => saveStoreSettingsInDb(undefined, updated))) return;
+      setHeaderSettings(updated);
+      addToast('Header updated', 'The storefront settings were saved.');
+      return;
+    }
     setHeaderSettings((prev) => {
       const updated = { ...prev, ...settings };
       if (isSupabaseConfigured()) {
@@ -847,7 +927,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addToast('Header Display Updated ⚙️', 'Header layout updated.', 'success');
   };
 
+  const adjustHostingerStock = async (id: string, mode: 'add' | 'remove' | 'set', quantity: number, note: string, weight?: string) => {
+    try {
+      const result = await storeRequest<{ stock: number }>('adjust-stock', { id, mode, quantity, note: weight ? note + ' (' + weight + ')' : note });
+      setProducts(prev => prev.map(p => p.id === id ? { ...p, inventoryCount: result.stock, inStock: result.stock > 0, outOfStock: result.stock === 0 } : p));
+      addToast('Inventory updated', 'Available stock: ' + result.stock);
+      setStockHistoryLogs(await storeRequest<StockHistoryLog[]>('stock-history'));
+    } catch (error) { addToast('Inventory request failed', error instanceof Error ? error.message : 'Reload stock and try again.', 'error'); }
+  };
+
   const restockProduct = (productId: string, quantity: number, note = 'Inventory Restock', targetWeight?: string) => {
+    if (hostingerStoreEnabled) return adjustHostingerStock(productId, 'add', quantity, note, targetWeight);
     let prodName = '';
     let oldQty = 0;
     let newQty = 0;
@@ -918,6 +1008,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const destockProduct = (productId: string, quantity: number, note = 'Inventory Destock', targetWeight?: string) => {
+    if (hostingerStoreEnabled) return adjustHostingerStock(productId, 'remove', quantity, note, targetWeight);
     let prodName = '';
     let oldQty = 0;
     let newQty = 0;
@@ -990,6 +1081,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const setProductStock = (productId: string, newStock: number, targetWeight?: string, note = 'Manual Stock Level Set') => {
+    if (hostingerStoreEnabled) return adjustHostingerStock(productId, 'set', newStock, note, targetWeight);
     const validStock = Math.max(0, newStock);
     let prodName = '';
     let oldQty = 0;
@@ -1062,6 +1154,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const toggleProductOutOfStock = (productId: string, reason?: string) => {
+    if (hostingerStoreEnabled) {
+      const product = products.find(item => item.id === productId);
+      if (product) void updateProduct(productId, { outOfStock: !product.outOfStock, statusReason: reason || product.statusReason, inStock: !!product.outOfStock && (product.inventoryCount ?? 0) > 0 });
+      return;
+    }
     let prodName = '';
     let newOutOfStock = false;
     let currentStock = 0;
@@ -1114,6 +1211,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const toggleProductVisibility = (productId: string, reason?: string) => {
+    if (hostingerStoreEnabled) {
+      const product = products.find(item => item.id === productId);
+      if (product) void updateProduct(productId, { isHidden: !product.isHidden, statusReason: reason || product.statusReason });
+      return;
+    }
     let prodName = '';
     let newIsHidden = false;
 
@@ -1243,14 +1345,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [newsletterSubscribers, setNewsletterSubscribers] = useState<string[]>(() =>
     getInitialState('aura_subscribers', MOCK_SUBSCRIBERS)
   );
-  const [paymentEnabled, setPaymentEnabledState] = useState<boolean>(() =>
-    getInitialState('aura_payment_enabled', true)
-  );
+  // Online payments stay denied until the authoritative Supabase policy loads.
+  const [paymentEnabled, setPaymentEnabledState] = useState<boolean>(false);
   const [storeInfo, setStoreInfo] = useState<StoreInfo>(() =>
-    getInitialState('aura_store_info', DEFAULT_STORE_INFO)
+    hostingerStoreEnabled ? { ...DEFAULT_STORE_INFO, minOrderAmount: 0 } : getInitialState('aura_store_info', DEFAULT_STORE_INFO)
   );
   const [orders, setOrders] = useState<Order[]>(() =>
-    getInitialState('aura_orders', INITIAL_MOCK_ORDERS)
+    []
   );
 
   // Persistent LocalStorage Effects (Isolate business and order state to development mode)
@@ -1271,20 +1372,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [cartItems]);
 
   useEffect(() => {
-    localStorage.setItem('aura_wishlist', JSON.stringify(wishlistProductIds));
-  }, [wishlistProductIds]);
+    if (supabaseUser) localStorage.setItem('aura_wishlist_' + supabaseUser.id, JSON.stringify(wishlistProductIds));
+  }, [wishlistProductIds, supabaseUser]);
 
   useEffect(() => {
     localStorage.setItem('aura_recently_viewed', JSON.stringify(recentlyViewedIds));
   }, [recentlyViewedIds]);
 
   useEffect(() => {
-    localStorage.setItem('aura_locations', JSON.stringify(locations));
-  }, [locations]);
+    if (supabaseUser) localStorage.setItem('aura_locations_' + supabaseUser.id, JSON.stringify(locations));
+  }, [locations, supabaseUser]);
 
   useEffect(() => {
-    localStorage.setItem('aura_current_location', JSON.stringify(currentLocation));
-  }, [currentLocation]);
+    if (supabaseUser) localStorage.setItem('aura_current_location_' + supabaseUser.id, JSON.stringify(currentLocation));
+  }, [currentLocation, supabaseUser]);
 
   useEffect(() => {
     localStorage.setItem('aura_user_profile', JSON.stringify(userProfile));
@@ -1353,10 +1454,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [storeInfo]);
 
   useEffect(() => {
-    if (!isProductionEnv()) {
+    if (!hostingerStoreEnabled && !isProductionEnv()) {
       localStorage.setItem('aura_orders', JSON.stringify(orders));
     }
   }, [orders]);
+
+  // Load Authoritative Payment Policy from Supabase store_settings (Default: Denied)
+  useEffect(() => {
+    let isMounted = true;
+    if (hostingerStoreEnabled) return;
+    async function loadStorePaymentPolicy() {
+      try {
+        const { data, error } = await supabase
+          .from('store_settings')
+          .select('payment_enabled')
+          .eq('id', 'default')
+          .maybeSingle();
+
+        if (isMounted) {
+          const enabled = !error && data?.payment_enabled === true;
+          setPaymentEnabledState(enabled);
+          localStorage.setItem('aura_payment_enabled', JSON.stringify(enabled));
+        }
+      } catch (err) {
+        console.warn('Failed to load store payment policy:', err);
+        if (isMounted) {
+          setPaymentEnabledState(false);
+          localStorage.setItem('aura_payment_enabled', 'false');
+        }
+      }
+    }
+    loadStorePaymentPolicy();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
 
   // Toast Helper
   const addToast = (title: string, message: string, type: 'success' | 'error' | 'info' = 'success') => {
@@ -1372,13 +1504,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Saved Delivery Address Management
-  const addLocation = (loc: Omit<UserLocation, 'id'>) => {
-    const newLoc: UserLocation = { ...loc, id: `loc-${Date.now()}` };
+  const addLocation = async (loc: Omit<UserLocation, 'id'>) => {
+    const newLoc: UserLocation = hostingerStoreEnabled
+      ? await storeRequest<UserLocation>('add-address', loc)
+      : { ...loc, id: `loc-${Date.now()}` };
     setLocations((prev) => [...prev, newLoc]);
     addToast('Address Saved', `${newLoc.label} address saved to your profile.`, 'success');
   };
 
-  const deleteLocation = (id: string) => {
+  const deleteLocation = async (id: string) => {
+    if (hostingerStoreEnabled) {
+      try { await storeRequest('remove-address', { id }); }
+      catch { addToast('Address could not be removed', 'Please try again.', 'error'); return; }
+    }
     setLocations((prev) => prev.filter((l) => l.id !== id));
     addToast('Address Removed', 'Saved address deleted.', 'info');
   };
@@ -1478,16 +1616,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     let authoritativeOrder: Order;
 
-    if (isSupabaseConfigured()) {
-      // 1. Invoke Server-Authoritative PostgreSQL Transactional RPC
+    if (hostingerStoreEnabled || isSupabaseConfigured()) {
+      const subtotal = cartItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+      const fee = subtotal > (hostingerStoreEnabled ? storeInfo.freeShippingThreshold : 499) ? 0 : 49;
+      if (hostingerStoreEnabled && (customerDetails?.appliedOfferTitle || customerDetails?.couponCode || customerDetails?.discount)) {
+        throw new Error('Promotional checkout is unavailable on the staging store.');
+      }
       authoritativeOrder = await createOrderInDb(
         paymentMethod,
         deliveryAddress,
         cartItems,
-        0, // Ignored by server
-        0, // Ignored by server
-        0, // Ignored by server
-        0, // Ignored by server
+        subtotal,
+        fee,
+        customerDetails?.discount || 0,
+        subtotal + fee - (customerDetails?.discount || 0),
         {
           name: finalName,
           phone: finalPhone,
@@ -1602,7 +1744,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return authoritativeOrder;
   };
 
-  const updateUserProfile = (profile: Partial<UserProfile>) => {
+  const updateUserProfile = async (profile: Partial<UserProfile>) => {
+    if (hostingerStoreEnabled) await storeRequest('profile', { name: profile.name, phone: profile.phone });
     setUserProfile((prev) => ({ ...prev, ...profile }));
     addToast('Profile Updated', 'Your details have been saved.', 'success');
   };
@@ -1683,7 +1826,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
 
       rateLimiter.reset('admin_login_rate');
-      setSupabaseUser(authData.user);
+      if (!hostingerStoreEnabled) setSupabaseUser(authData.user);
       setIsAdminAuthenticated(true);
       setCurrentAdminRole(resolvedRole);
       setCurrentAdminEmail(cleanEmail);
@@ -1718,7 +1861,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCurrentAdminRole(null);
     setCurrentAdminEmail(null);
     setCurrentAdminIdentity(null);
-    setSupabaseUser(null);
+    if (!hostingerStoreEnabled) setSupabaseUser(null);
     localStorage.removeItem('aura_admin_auth');
     localStorage.removeItem('aura_admin_role');
     localStorage.removeItem('aura_admin_email');
@@ -1726,14 +1869,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addToast('Signed Out 🔒', 'Admin session terminated safely.', 'info');
   };
 
-  const addCategory = (
+  const addCategory = async (
     name: string,
     image?: string,
     description?: string,
     imageScale?: number,
     panOffsetX?: number,
     panOffsetY?: number
-  ): ProductCategory => {
+  ): Promise<ProductCategory | null> => {
     const trimmedName = name.trim();
     const slug = trimmedName.toLowerCase().replace(/[^a-z0-9]+/g, '-');
     const newCat: ProductCategory = {
@@ -1748,13 +1891,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       panOffsetY: panOffsetY ?? 0,
     };
 
+    if (hostingerStoreEnabled && !await confirmedSave(() => storeRequest('category-create', newCat))) return null;
     setCategories((prev) => {
       const exists = prev.some((c) => c.name.toLowerCase() === trimmedName.toLowerCase());
       if (exists) return prev;
       return [...prev, newCat];
     });
 
-    if (isSupabaseConfigured()) {
+    if (!hostingerStoreEnabled && isSupabaseConfigured()) {
       createCategoryInDb(trimmedName, image, description, imageScale, panOffsetX, panOffsetY).catch((err) =>
         console.warn('Could not persist category to Supabase:', err)
       );
@@ -1764,10 +1908,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return newCat;
   };
 
-  const updateCategory = (id: string, updated: Partial<ProductCategory>) => {
+  const updateCategory = async (id: string, updated: Partial<ProductCategory>) => {
+    if (hostingerStoreEnabled) {
+      if (!await confirmedSave(() => storeRequest('category-edit', { ...updated, id }))) return;
+      const previous = categories.find(c => c.id === id)?.name;
+      if (updated.name) setProducts(prev => prev.map(p => p.category === previous ? { ...p, category: updated.name! } : p));
+    }
     setCategories((prev) => prev.map((c) => (c.id === id ? { ...c, ...updated } : c)));
 
-    if (isSupabaseConfigured()) {
+    if (!hostingerStoreEnabled && isSupabaseConfigured()) {
       updateCategoryInDb(id, updated).catch((err) =>
         console.warn('Could not update category in Supabase:', err)
       );
@@ -1776,10 +1925,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addToast('Category Updated', 'Category details updated.', 'success');
   };
 
-  const deleteCategory = (id: string) => {
+  const deleteCategory = async (id: string) => {
+    if (hostingerStoreEnabled && !await confirmedSave(() => storeRequest('category-delete', { id }))) return;
     setCategories((prev) => prev.filter((c) => c.id !== id));
 
-    if (isSupabaseConfigured()) {
+    if (!hostingerStoreEnabled && isSupabaseConfigured()) {
       deleteCategoryFromDb(id).catch((err) =>
         console.warn('Could not delete category in Supabase:', err)
       );
@@ -1788,7 +1938,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addToast('Category Removed', 'Category deleted from store.', 'info');
   };
 
-  const addProduct = (product: Omit<Product, 'id'> & { id?: string }): Product => {
+  const addProduct = async (product: Omit<Product, 'id'> & { id?: string }): Promise<Product> => {
     const initialQty = typeof product.inventoryCount === 'number' ? product.inventoryCount : 100;
     const isOut = Boolean(product.outOfStock) || initialQty <= 0;
     const newProd: Product = {
@@ -1798,9 +1948,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       outOfStock: isOut,
       inStock: !isOut,
     };
+    if (hostingerStoreEnabled) await createProductInDb(newProd);
     setProducts((prev) => [newProd, ...prev]);
 
-    if (isSupabaseConfigured()) {
+    if (!hostingerStoreEnabled && isSupabaseConfigured()) {
       createProductInDb(newProd).catch((err) =>
         console.warn('Could not persist product to Supabase:', err)
       );
@@ -1826,19 +1977,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return newProd;
   };
 
-  const updateProduct = (id: string, updated: Partial<Product>) => {
+  const updateProduct = async (id: string, updated: Partial<Product>) => {
+    if (hostingerStoreEnabled && !await confirmedSave(() => updateProductInDb(id, updated))) return false;
     setProducts((prev) => prev.map((p) => (p.id === id ? { ...p, ...updated } : p)));
 
-    if (isSupabaseConfigured()) {
+    if (!hostingerStoreEnabled && isSupabaseConfigured()) {
       updateProductInDb(id, updated).catch((err) =>
         console.warn('Could not update product in Supabase:', err)
       );
     }
 
     addToast('Product Updated', 'Product changes saved successfully.', 'success');
+    return true;
   };
 
-  const deleteProduct = (id: string) => {
+  const deleteProduct = async (id: string) => {
+    if (hostingerStoreEnabled && !await confirmedSave(() => deleteProductFromDb(id))) return;
     setProducts((prev) => prev.filter((p) => p.id !== id));
     setHomeSections((prev) =>
       prev.map((s) => ({
@@ -1850,7 +2004,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setWishlistProductIds((prev) => prev.filter((pId) => pId !== id));
     setRecentlyViewedIds((prev) => prev.filter((pId) => pId !== id));
 
-    if (isSupabaseConfigured()) {
+    if (!hostingerStoreEnabled && isSupabaseConfigured()) {
       deleteProductFromDb(id).catch((err) =>
         console.warn('Could not delete product in Supabase:', err)
       );
@@ -1860,66 +2014,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const toggleProductBestSeller = (id: string) => {
-    let newValue = false;
-    setProducts((prev) =>
-      prev.map((p) => {
-        if (p.id === id) {
-          newValue = !p.isBestSeller;
-          return { ...p, isBestSeller: newValue };
-        }
-        return p;
-      })
-    );
-
-    if (isSupabaseConfigured()) {
-      updateProductInDb(id, { isBestSeller: newValue }).catch((err) =>
-        console.warn('Could not toggle bestseller in Supabase:', err)
-      );
-    }
-
-    addToast('Best Seller Toggled', 'Best seller status updated.', 'success');
+    const product = products.find(item => item.id === id);
+    if (product) void updateProduct(id, { isBestSeller: !product.isBestSeller });
   };
 
   const toggleProductNewArrival = (id: string) => {
-    let newValue = false;
-    setProducts((prev) =>
-      prev.map((p) => {
-        if (p.id === id) {
-          newValue = !p.isNewArrival;
-          return { ...p, isNewArrival: newValue };
-        }
-        return p;
-      })
-    );
-
-    if (isSupabaseConfigured()) {
-      updateProductInDb(id, { isNewArrival: newValue }).catch((err) =>
-        console.warn('Could not toggle new arrival in Supabase:', err)
-      );
-    }
-
-    addToast('New Arrival Toggled', 'New arrival status updated.', 'success');
+    const product = products.find(item => item.id === id);
+    if (product) void updateProduct(id, { isNewArrival: !product.isNewArrival });
   };
 
   const toggleProductFestival = (id: string) => {
-    let newValue = false;
-    setProducts((prev) =>
-      prev.map((p) => {
-        if (p.id === id) {
-          newValue = !p.isFestival;
-          return { ...p, isFestival: newValue };
-        }
-        return p;
-      })
-    );
-
-    if (isSupabaseConfigured()) {
-      updateProductInDb(id, { isFestival: newValue }).catch((err) =>
-        console.warn('Could not toggle festival item in Supabase:', err)
-      );
-    }
-
-    addToast('Festival Item Toggled', 'Festival status updated.', 'success');
+    const product = products.find(item => item.id === id);
+    if (product) void updateProduct(id, { isFestival: !product.isFestival });
   };
 
   const updateProductDiscount = (id: string, percentage: number, expiryDate: string) => {
@@ -1942,134 +2048,63 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addToast('Discount Removed', 'Product discount cleared.', 'info');
   };
 
-  const updateWeeklyHighlights = (highlights: WeeklyHighlights) => {
+  const updateWeeklyHighlights = async (highlights: WeeklyHighlights) => {
+    if (hostingerStoreEnabled && !await confirmedSave(() => storeRequest('store-settings', { weeklyHighlights: highlights }))) return;
     setWeeklyHighlights(highlights);
     addToast('Highlights Updated', 'Weekly Highlights & Festive Specials saved & live on homepage!', 'success');
   };
 
-  const addHomeSection = (section: Omit<HomeSection, 'id'>) => {
-    const newSec: HomeSection = { ...section, id: `sec-${Date.now()}` };
-    setHomeSections((prev) => {
-      const updatedList = [...prev, newSec];
-      if (isSupabaseConfigured()) {
-        saveHomeSectionInDb(newSec, updatedList.length - 1).catch(console.warn);
-      }
-      return updatedList;
-    });
-    addToast('Section Created', `"${newSec.title}" showcase section added to homepage.`, 'success');
+  const saveSection = async (section: HomeSection, index: number) => {
+    if ((hostingerStoreEnabled || isSupabaseConfigured()) && !await confirmedSave(() => saveHomeSectionInDb(section, index))) return false;
+    setHomeSections(prev => prev.some(s => s.id === section.id)
+      ? prev.map(s => s.id === section.id ? section : s) : [...prev, section]);
+    addToast('Homepage section saved', section.title);
+    return true;
   };
 
-  const updateHomeSection = (id: string, updated: Partial<HomeSection>) => {
-    setHomeSections((prev) => {
-      const updatedList = prev.map((s) => (s.id === id ? { ...s, ...updated } : s));
-      const targetSec = updatedList.find((s) => s.id === id);
-      if (targetSec && isSupabaseConfigured()) {
-        const order = updatedList.findIndex((s) => s.id === id);
-        saveHomeSectionInDb(targetSec, order >= 0 ? order : 0).catch(console.warn);
-      }
-      return updatedList;
-    });
-    addToast('Section Updated', 'Showcase section title & options updated.', 'success');
+  const addHomeSection = (section: Omit<HomeSection, 'id'>) =>
+    saveSection({ ...section, id: 'sec-' + crypto.randomUUID() }, homeSections.length);
+
+  const updateHomeSection = async (id: string, updated: Partial<HomeSection>) => {
+    const index = homeSections.findIndex(s => s.id === id);
+    return index >= 0 && saveSection({ ...homeSections[index], ...updated }, index);
   };
 
-  const deleteHomeSection = (id: string) => {
-    setHomeSections((prev) => {
-      const updatedList = prev.filter((s) => s.id !== id);
-      if (isSupabaseConfigured()) {
-        deleteHomeSectionFromDb(id).catch(console.warn);
-      }
-      return updatedList;
-    });
-    addToast('Section Removed', 'Showcase section removed from homepage.', 'info');
+  const deleteHomeSection = async (id: string) => {
+    if ((hostingerStoreEnabled || isSupabaseConfigured()) && !await confirmedSave(() => deleteHomeSectionFromDb(id))) return;
+    setHomeSections(prev => prev.filter(s => s.id !== id));
+    addToast('Homepage section removed', 'The section was removed.');
   };
 
+  const setSectionProducts = (sectionId: string, productIds: string[]) => updateHomeSection(sectionId, { productIds });
   const toggleProductInHomeSection = (sectionId: string, productId: string) => {
-    setHomeSections((prev) => {
-      const updatedList = prev.map((s) => {
-        if (s.id === sectionId) {
-          const exists = s.productIds.includes(productId);
-          const updatedProductIds = exists
-            ? s.productIds.filter((pId: string) => pId !== productId)
-            : [...s.productIds, productId];
-          return { ...s, productIds: updatedProductIds };
-        }
-        return s;
-      });
-      const targetSec = updatedList.find((s) => s.id === sectionId);
-      if (targetSec && isSupabaseConfigured()) {
-        const order = updatedList.findIndex((s) => s.id === sectionId);
-        saveHomeSectionInDb(targetSec, order >= 0 ? order : 0).catch(console.warn);
-      }
-      return updatedList;
-    });
-    addToast('Section Updated', 'Product assigned to showcase section.', 'success');
+    const section = homeSections.find(s => s.id === sectionId);
+    if (section) void setSectionProducts(sectionId, section.productIds.includes(productId)
+      ? section.productIds.filter(id => id !== productId) : [...section.productIds, productId]);
   };
-
-  const moveHomeSection = (id: string, direction: 'up' | 'down') => {
-    setHomeSections((prev) => {
-      const index = prev.findIndex((s) => s.id === id);
-      if (index === -1) return prev;
-      const targetIndex = direction === 'up' ? index - 1 : index + 1;
-      if (targetIndex < 0 || targetIndex >= prev.length) return prev;
-      const copy = [...prev];
-      const [item] = copy.splice(index, 1);
-      copy.splice(targetIndex, 0, item);
-      if (isSupabaseConfigured()) {
-        copy.forEach((sec, idx) => {
-          saveHomeSectionInDb(sec, idx).catch(console.warn);
-        });
-      }
-      return copy;
-    });
-    addToast('Section Reordered', `Section moved ${direction}.`, 'info');
+  const moveHomeSection = async (id: string, direction: 'up' | 'down') => {
+    const index = homeSections.findIndex(s => s.id === id);
+    const target = index + (direction === 'up' ? -1 : 1);
+    if (index < 0 || target < 0 || target >= homeSections.length) return;
+    const next = [...homeSections];
+    [next[index], next[target]] = [next[target], next[index]];
+    if (hostingerStoreEnabled) {
+      if (!await confirmedSave(() => storeRequest('reorder-home-sections', { ids: next.map(s => s.id) }))) return;
+    } else if (isSupabaseConfigured() && !await confirmedSave(() => Promise.all(next.map(saveHomeSectionInDb)))) return;
+    setHomeSections(next);
+    addToast('Section order saved', 'The homepage uses the new order.');
   };
-
-  const setSectionProducts = (sectionId: string, productIds: string[]) => {
-    setHomeSections((prev) => {
-      const updatedList = prev.map((s) => (s.id === sectionId ? { ...s, productIds } : s));
-      const targetSec = updatedList.find((s) => s.id === sectionId);
-      if (targetSec && isSupabaseConfigured()) {
-        const order = updatedList.findIndex((s) => s.id === sectionId);
-        saveHomeSectionInDb(targetSec, order >= 0 ? order : 0).catch(console.warn);
-      }
-      return updatedList;
-    });
+  const saveBanners = async (next: HeroBannerSlide[]) => {
+    if ((hostingerStoreEnabled || isSupabaseConfigured()) && !await confirmedSave(() => saveHeroBannersInDb(next))) return false;
+    setHeroBanners(next);
+    addToast('Banners saved', 'The homepage banners were updated.');
+    return true;
   };
-
-  // Hero Banners & Announcements Admin
-  const addHeroBanner = (banner: Omit<HeroBannerSlide, 'id'>) => {
-    const newBanner: HeroBannerSlide = { ...banner, id: `banner-${Date.now()}` };
-    setHeroBanners((prev) => {
-      const updatedList = [...prev, newBanner];
-      if (isSupabaseConfigured()) {
-        saveHeroBannersInDb(updatedList).catch(console.warn);
-      }
-      return updatedList;
-    });
-    addToast('Banner Added', 'New hero slide added.', 'success');
-  };
-
-  const updateHeroBanner = (id: string, updated: Partial<HeroBannerSlide>) => {
-    setHeroBanners((prev) => {
-      const updatedList = prev.map((b) => (b.id === id ? { ...b, ...updated } : b));
-      if (isSupabaseConfigured()) {
-        saveHeroBannersInDb(updatedList).catch(console.warn);
-      }
-      return updatedList;
-    });
-    addToast('Banner Updated', 'Hero slide updated successfully.', 'success');
-  };
-
-  const deleteHeroBanner = (id: string) => {
-    setHeroBanners((prev) => {
-      const updatedList = prev.filter((b) => b.id !== id);
-      if (isSupabaseConfigured()) {
-        saveHeroBannersInDb(updatedList).catch(console.warn);
-      }
-      return updatedList;
-    });
-    addToast('Banner Removed', 'Hero slide removed.', 'info');
-  };
+  const addHeroBanner = (banner: Omit<HeroBannerSlide, 'id'>) =>
+    saveBanners([...heroBanners, { ...banner, id: 'banner-' + crypto.randomUUID() }]);
+  const updateHeroBanner = (id: string, changes: Partial<HeroBannerSlide>) =>
+    saveBanners(heroBanners.map(b => b.id === id ? { ...b, ...changes } : b));
+  const deleteHeroBanner = (id: string) => saveBanners(heroBanners.filter(b => b.id !== id));
 
   const addHeaderAnnouncement = (text: string) => {
     const newAnnouncement: HeaderAnnouncement = { id: `ann-${Date.now()}`, text, enabled: true };
@@ -2463,7 +2498,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     addToast('Payment Status Updated', `Payment status updated to ${paymentStatus}.`, 'success');
   };
 
-  const cancelOrder = (orderId: string, reason: string, cancelledBy = 'Store Admin') => {
+  const cancelOrder = async (orderId: string, reason: string, cancelledBy = 'Customer') => {
+    if (hostingerStoreEnabled) {
+      try {
+        await storeRequest(cancelledBy === 'Store Admin' ? 'staff-cancel-order' : 'cancel-own-order', { id: orderId, reason });
+      } catch (error) {
+        addToast('Cancellation failed', error instanceof Error ? error.message : 'Please try again.', 'error');
+        return false;
+      }
+      setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: 'Cancelled', orderStatus: 'cancelled', cancelReason: reason } : o));
+      fetchAllProducts().then(setProducts).catch(console.warn);
+      addToast('Order cancelled', 'The cancellation has been saved.', 'success');
+      return true;
+    }
     const now = new Date();
     const dateStr = now.toISOString().split('T')[0];
     const timeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
@@ -2545,12 +2592,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
     }
     addToast('Order Cancelled 🚨', `Order #${orderId} marked as Cancelled & stock restored.`, 'info');
+    return true;
   };
 
   // Settings & WhatsApp Admin
-  const updateStoreInfo = (updated: Partial<StoreInfo>) => {
+  const updateStoreInfo = async (updated: Partial<StoreInfo>) => {
+    if (hostingerStoreEnabled && !await confirmedSave(() => storeRequest('store-settings', { storeInfo: { ...storeInfo, ...updated } }))) return false;
     setStoreInfo((prev) => ({ ...prev, ...updated }));
     addToast('Store Settings Saved', 'Business details & checkout configuration updated.', 'success');
+    return true;
   };
 
   const exportStoreBackupJson = () => {
@@ -2573,14 +2623,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const resetStoreToDefault = () => {
+    if (hostingerStoreEnabled) { void updateStoreInfo(DEFAULT_STORE_INFO); return; }
     setStoreInfo(DEFAULT_STORE_INFO);
-    setPaymentEnabledState(true);
+    void setPaymentEnabled(false);
     addToast('Settings Reset', 'Store settings restored to default values.', 'info');
   };
 
-  const setPaymentEnabled = (enabled: boolean) => {
-    setPaymentEnabledState(enabled);
-    addToast('Payment Settings Saved', `Payment gateway is now ${enabled ? 'ENABLED' : 'DISABLED'}.`, 'success');
+  const setPaymentEnabled = async (enabled: boolean): Promise<boolean> => {
+    if (hostingerStoreEnabled) return false;
+    try {
+      const { data, error } = await supabase
+        .from('store_settings')
+        .upsert(
+          { id: 'default', payment_enabled: enabled, updated_at: new Date().toISOString() },
+          { onConflict: 'id' }
+        )
+        .select('payment_enabled')
+        .single();
+
+      if (error || data?.payment_enabled !== enabled) {
+        throw error ?? new Error('The saved payment policy did not match the requested value.');
+      }
+
+      setPaymentEnabledState(enabled);
+      localStorage.setItem('aura_payment_enabled', JSON.stringify(enabled));
+      addToast(
+        'Payment Policy Updated',
+        `Online payments (Razorpay) are now ${enabled ? 'ALLOWED (ACTIVE)' : 'DENIED (BLOCKED)'}.`,
+        enabled ? 'success' : 'info'
+      );
+      return true;
+    } catch (err: any) {
+      console.error('Could not persist payment policy to Supabase:', err);
+      addToast('Payment Policy Not Saved', 'The database did not confirm this change. The existing policy remains in effect.', 'error');
+      return false;
+    }
   };
 
   const addWhatsAppContact = (name: string, phone: string) => {
@@ -2612,6 +2689,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       value={{
         isSupabaseConnected,
         supabaseUser,
+        authLoading,
         products,
         categories,
         siteLogo,

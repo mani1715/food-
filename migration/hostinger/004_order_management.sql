@@ -1,0 +1,4 @@
+ALTER TABLE store_orders
+  ADD COLUMN cancel_reason VARCHAR(500) NULL,
+  ADD COLUMN admin_notes VARCHAR(1000) NULL,
+  ADD COLUMN delivery_days SMALLINT UNSIGNED NULL;

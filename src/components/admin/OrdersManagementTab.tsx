@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
+import { hostingerStoreEnabled, storeRequest } from '../../lib/hostinger/store';
+import { fetchAllOrders } from '../../lib/supabase/orders';
 import { Order, CartItem } from '../../types';
 import {
   Search,
@@ -86,8 +88,28 @@ const COURIER_PARTNERS = [
 ];
 
 export const OrdersManagementTab: React.FC = () => {
-  const { orders, updateOrderStatus, updatePaymentStatus, cancelOrder, addToast } = useApp();
+  const { orders: contextOrders, updateOrderStatus, updatePaymentStatus, cancelOrder, addToast } = useApp();
 
+  const [staffOrders, setStaffOrders] = useState<Order[]>([]);
+  const [loadError, setLoadError] = useState('');
+  const orders = hostingerStoreEnabled ? staffOrders : contextOrders;
+  React.useEffect(() => {
+    if (!hostingerStoreEnabled) return;
+    let active = true;
+    fetchAllOrders(true).then(rows => { if (active) setStaffOrders(rows); })
+      .catch(error => { if (active) setLoadError(error.message); });
+    return () => { active = false; };
+  }, []);
+  const persistStaffEdit = async (body: { id: string; status: Order['orderStatus']; payment?: Order['paymentStatus']; notes?: string; days?: number }) => {
+    try {
+      await storeRequest('staff-edit-order', { ...body, reason: body.notes || 'Cancelled by store administrator' });
+      setStaffOrders(await fetchAllOrders(true));
+      return true;
+    } catch (error) {
+      addToast('Order update failed', error instanceof Error ? error.message : 'Reload and try again.', 'error');
+      return false;
+    }
+  };
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'placed' | 'processing' | 'ready_to_ship' | 'shipped' | 'delivered' | 'cancelled'>('all');
   const [timeframeFilter, setTimeframeFilter] = useState<AdminTimeframe>('all');
@@ -174,9 +196,13 @@ export const OrdersManagementTab: React.FC = () => {
     setEditDeliveryDays(order.deliveryDays || 3);
   };
 
-  const handleSaveEdit = (orderId: string) => {
-    updateOrderStatus(orderId, editStatus, editNotes, editDeliveryDays);
-    updatePaymentStatus(orderId, editPaymentStatus);
+  const handleSaveEdit = async (orderId: string) => {
+    if (hostingerStoreEnabled) {
+      if (!await persistStaffEdit({ id: orderId, status: editStatus, payment: editPaymentStatus, notes: editNotes, days: editDeliveryDays })) return;
+    } else {
+      updateOrderStatus(orderId, editStatus, editNotes, editDeliveryDays);
+      updatePaymentStatus(orderId, editPaymentStatus);
+    }
     setEditingOrderId(null);
     if (selectedInspectOrder && selectedInspectOrder.id === orderId) {
       setSelectedInspectOrder({
@@ -190,22 +216,26 @@ export const OrdersManagementTab: React.FC = () => {
   };
 
   // 1-Click Fast Stepper Status Handlers
-  const handleAdvanceStatus = (order: Order, nextStatus: Order['orderStatus']) => {
+  const handleAdvanceStatus = async (order: Order, nextStatus: Order['orderStatus']) => {
     if (nextStatus === 'shipped') {
       setShippingModalOrder(order);
       setSelectedCourier(order.courierPartner || 'Delhivery Logistics');
       setTrackingNumberInput(order.trackingCode || `TRK-${Math.floor(100000 + Math.random() * 900000)}`);
       return;
     }
-    updateOrderStatus(order.id, nextStatus);
+    if (hostingerStoreEnabled) {
+      if (!await persistStaffEdit({ id: order.id, status: nextStatus })) return;
+    } else updateOrderStatus(order.id, nextStatus);
     if (selectedInspectOrder && selectedInspectOrder.id === order.id) {
       setSelectedInspectOrder({ ...selectedInspectOrder, orderStatus: nextStatus });
     }
   };
 
-  const handleConfirmShipping = () => {
+  const handleConfirmShipping = async () => {
     if (!shippingModalOrder) return;
-    updateOrderStatus(
+    if (hostingerStoreEnabled) {
+      if (!await persistStaffEdit({ id: shippingModalOrder.id, status: 'shipped', notes: `Dispatched via ${selectedCourier}. Tracking: ${trackingNumberInput}` })) return;
+    } else updateOrderStatus(
       shippingModalOrder.id,
       'shipped',
       `Dispatched via ${selectedCourier}. Tracking: ${trackingNumberInput}`
@@ -225,11 +255,13 @@ export const OrdersManagementTab: React.FC = () => {
     setCancelCustomNotes(DEFAULT_CANCEL_REASONS[index].description);
   };
 
-  const handleConfirmCancel = () => {
+  const handleConfirmCancel = async () => {
     if (cancelModalOrder) {
       const selectedPreset = DEFAULT_CANCEL_REASONS[cancelPresetIndex];
       const finalReason = `${selectedPreset.title}: ${cancelCustomNotes.trim()}`;
-      cancelOrder(cancelModalOrder.id, finalReason, 'Store Admin');
+      if (hostingerStoreEnabled) {
+        if (!await persistStaffEdit({ id: cancelModalOrder.id, status: 'cancelled', notes: finalReason })) return;
+      } else if (!await cancelOrder(cancelModalOrder.id, finalReason, 'Store Admin')) return;
       if (selectedInspectOrder && selectedInspectOrder.id === cancelModalOrder.id) {
         setSelectedInspectOrder({
           ...selectedInspectOrder,
@@ -336,6 +368,7 @@ export const OrdersManagementTab: React.FC = () => {
     addToast('Report Downloaded 📥', `Orders CSV report for ${getTimeframeLabel()} generated successfully.`, 'success');
   };
 
+  if (loadError) return <p role="alert">Could not load orders. {loadError}</p>;
   return (
     <div className="space-y-6 text-left">
       
