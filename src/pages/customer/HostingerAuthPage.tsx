@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Navigate, Link, useSearchParams } from 'react-router-dom';
+import { useApp } from '../../context/AppContext';
 import { storeRequest } from '../../lib/hostinger/store';
 
 const titles = { register: 'Create your account', login: 'Sign in', recover: 'Recover your account',
@@ -12,6 +13,7 @@ export default function HostingerAuthPage({ mode }: { mode: Mode }) {
 
 function AccountForm({ mode }: { mode: Mode }) {
   const [params] = useSearchParams();
+  const { supabaseUser, authLoading } = useApp();
   const requested = params.get('next') || '/profile';
   const next = /^\/(account(?:\/change-password|\/recovery-code)?|profile|orders|wishlist|checkout|order-success\/[a-zA-Z0-9_-]+)(\?|$)/.test(requested) ? requested : '/profile';
   const nextQuery = 'next=' + encodeURIComponent(next);
@@ -46,6 +48,9 @@ function AccountForm({ mode }: { mode: Mode }) {
       }
     } catch (err) { setError(err instanceof Error ? err.message : 'Please try again.'); }
     finally { lock.current = false; setBusy(false); }
+  }
+  if (supabaseUser && !authLoading && (mode === 'login' || mode === 'register')) {
+    return <Navigate to={next} replace />;
   }
   return <section className="max-w-md mx-auto my-12 p-6 border rounded-3xl space-y-6">
     <h1 className="text-2xl font-bold">{titles[mode]}</h1>
