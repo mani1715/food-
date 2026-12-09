@@ -53,3 +53,16 @@ for (const destination of ['https://evil.example', '//evil.example', '/admin', '
     assert.equal(html, `<span>${destination.startsWith('/orders?') ? destination : '/profile'}</span>`);
   });
 }
+test('customer profile uses only the current identity and has no sample defaults', () => {
+  const { authenticatedProfile, emptyCustomerProfile } = loadComponent('src/lib/customerProfile.ts', {});
+  const user = { id: 'new', email: 'new@example.invalid' };
+  const empty = authenticatedProfile(user, null);
+  assert.equal(empty.avatar, '');
+  assert.equal(empty.joinedDate, '');
+  assert.equal(empty.email, user.email);
+  assert.equal(emptyCustomerProfile.name, '');
+  assert.throws(() => authenticatedProfile(user, { id: 'previous' }));
+  const own = authenticatedProfile(user, { id: 'new', full_name: 'Test Customer', created_at: '2026-12-01T01:00:00Z' });
+  assert.equal(own.name, 'Test Customer');
+  assert.equal(own.joinedDate, 'December 2026');
+});

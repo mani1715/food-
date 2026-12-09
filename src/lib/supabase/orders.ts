@@ -175,10 +175,11 @@ export const createOrderInDb = async (
 /**
  * Fetches all orders with item snapshots for Admin Panel and authenticated history.
  */
-export const fetchAllOrders = async (staff = false): Promise<Order[]> => {
-  const { data, error } = hostingerStoreEnabled
-    ? { data: await storeRequest<any[]>(staff ? 'staff-orders' : 'orders'), error: null }
-    : await supabase
+export const fetchAllOrders = async (staff = false, customerId?: string): Promise<Order[]> => {
+  if (!staff && !customerId) return [];
+  const readOrders = async () => {
+    if (hostingerStoreEnabled) return { data: await storeRequest<any[]>(staff ? 'staff-orders' : 'orders'), error: null };
+    const query = supabase
     .from('orders')
     .select(`
       *,
@@ -191,6 +192,9 @@ export const fetchAllOrders = async (staff = false): Promise<Order[]> => {
       )
     `)
     .order('created_at', { ascending: false });
+    return staff ? await query : await query.eq('customer_id', customerId!);
+  };
+  const { data, error } = await readOrders();
 
   if (error) {
     console.warn('Error fetching orders from Supabase:', error.message);

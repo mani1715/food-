@@ -1,3 +1,4 @@
+import { authenticatedProfile, emptyCustomerProfile } from '../lib/customerProfile';
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import {
   Product,
@@ -28,8 +29,6 @@ import {
 import {
   MOCK_PRODUCTS,
   MOCK_CATEGORIES,
-  MOCK_LOCATIONS,
-  MOCK_USER_PROFILE,
   MOCK_DELIVERY_CITIES,
   MOCK_CITY_SUGGESTIONS,
   MOCK_WHATSAPP_CONTACTS,
@@ -374,179 +373,6 @@ const DEFAULT_HOME_SECTIONS: HomeSection[] = [
   },
 ];
 
-const getMockOrderDate = (daysAgo: number) => {
-  const d = new Date();
-  d.setDate(d.getDate() - daysAgo);
-  return d.toISOString().split('T')[0];
-};
-
-const INITIAL_MOCK_ORDERS: Order[] = [
-  {
-    id: 'ord-1001',
-    orderNumber: 'AISHU-98214',
-    trackingCode: 'TRK-DEL-883921',
-    date: getMockOrderDate(0), // Today
-    items: [
-      { product: MOCK_PRODUCTS[0] || MOCK_PRODUCTS[0], selectedWeight: '500g', unitPrice: 299, quantity: 2 },
-      { product: MOCK_PRODUCTS[5] || MOCK_PRODUCTS[0], selectedWeight: '500g', unitPrice: 349, quantity: 1 },
-    ],
-    subtotal: 947,
-    deliveryFee: 0,
-    discount: 50,
-    total: 897,
-    status: 'Active',
-    orderStatus: 'placed',
-    paymentStatus: 'completed',
-    deliveryAddress: MOCK_LOCATIONS[0],
-    paymentMethod: 'UPI / PhonePe',
-    customerName: 'Anantha Lakshmi',
-    customerPhone: '9876543210',
-    customerEmail: 'anantha.l@gmail.com',
-    deliveryDays: 2,
-    adminNotes: 'Customer requested medium spicy oil batch.',
-  },
-  {
-    id: 'ord-1002',
-    orderNumber: 'AISHU-97410',
-    trackingCode: 'TRK-DTDC-554109',
-    date: getMockOrderDate(0), // Today
-    items: [{ product: MOCK_PRODUCTS[1] || MOCK_PRODUCTS[0], selectedWeight: '500g', unitPrice: 249, quantity: 1 }],
-    subtotal: 249,
-    deliveryFee: 49,
-    discount: 0,
-    total: 298,
-    status: 'Active',
-    orderStatus: 'processing',
-    paymentStatus: 'completed',
-    deliveryAddress: {
-      id: 'loc-hyd-1',
-      label: 'Home',
-      address: 'Plot 42, Jubilee Hills Road 36',
-      city: 'Hyderabad',
-      pincode: '500033',
-    },
-    paymentMethod: 'UPI / GPay',
-    customerName: 'Srinivas Rao',
-    customerPhone: '9988776655',
-    customerEmail: 'srinivas.rao@gmail.com',
-    deliveryDays: 1,
-    adminNotes: 'Batch cooking started in kitchen.',
-  },
-  {
-    id: 'ord-1003',
-    orderNumber: 'AISHU-96112',
-    trackingCode: 'TRK-BLUEDART-991204',
-    date: getMockOrderDate(1), // Yesterday
-    items: [
-      { product: MOCK_PRODUCTS[2] || MOCK_PRODUCTS[0], selectedWeight: '1kg', unitPrice: 549, quantity: 2 },
-      { product: MOCK_PRODUCTS[3] || MOCK_PRODUCTS[0], selectedWeight: '500g', unitPrice: 299, quantity: 1 },
-    ],
-    subtotal: 1397,
-    deliveryFee: 0,
-    discount: 100,
-    total: 1297,
-    status: 'Active',
-    orderStatus: 'ready_to_ship',
-    paymentStatus: 'completed',
-    deliveryAddress: {
-      id: 'loc-vjz-1',
-      label: 'Home',
-      address: 'Flat 301, M.G. Road',
-      city: 'Vijayawada',
-      pincode: '520002',
-    },
-    paymentMethod: 'UPI / GPay',
-    customerName: 'Venkatesh K.',
-    customerPhone: '9123456789',
-    customerEmail: 'venkatesh.k@gmail.com',
-    deliveryDays: 2,
-    courierPartner: 'Delhivery',
-    adminNotes: 'Packed in authentic ceramic Jadi with clean cloth seal.',
-  },
-  {
-    id: 'ord-1004',
-    orderNumber: 'AISHU-95208',
-    trackingCode: 'TRK-DEL-771402',
-    date: getMockOrderDate(2),
-    items: [
-      { product: MOCK_PRODUCTS[4] || MOCK_PRODUCTS[0], selectedWeight: '500g', unitPrice: 399, quantity: 2 },
-    ],
-    subtotal: 798,
-    deliveryFee: 0,
-    discount: 0,
-    total: 798,
-    status: 'Active',
-    orderStatus: 'shipped',
-    paymentStatus: 'completed',
-    deliveryAddress: {
-      id: 'loc-vsp-1',
-      label: 'Office',
-      address: 'Sector 4, MVP Colony',
-      city: 'Visakhapatnam',
-      pincode: '530017',
-    },
-    paymentMethod: 'Credit Card',
-    customerName: 'Priya Sharma',
-    customerPhone: '9849012345',
-    customerEmail: 'priya.s@gmail.com',
-    deliveryDays: 3,
-    courierPartner: 'DTDC Express',
-  },
-  {
-    id: 'ord-1005',
-    orderNumber: 'AISHU-94109',
-    trackingCode: 'TRK-POST-334188',
-    date: getMockOrderDate(4),
-    items: [
-      { product: MOCK_PRODUCTS[0] || MOCK_PRODUCTS[0], selectedWeight: '1kg', unitPrice: 549, quantity: 1 },
-    ],
-    subtotal: 549,
-    deliveryFee: 0,
-    discount: 50,
-    total: 499,
-    status: 'Delivered',
-    orderStatus: 'delivered',
-    paymentStatus: 'completed',
-    deliveryAddress: MOCK_LOCATIONS[0],
-    paymentMethod: 'Cash on Delivery',
-    customerName: 'Rajesh Varma',
-    customerPhone: '9848011223',
-    customerEmail: 'rajesh.varma@yahoo.com',
-    deliveryDays: 2,
-  },
-  {
-    id: 'ord-1006',
-    orderNumber: 'AISHU-93005',
-    trackingCode: 'TRK-CAN-119283',
-    date: getMockOrderDate(1), // Yesterday
-    items: [
-      { product: MOCK_PRODUCTS[0] || MOCK_PRODUCTS[0], selectedWeight: '1kg', unitPrice: 549, quantity: 2 },
-    ],
-    subtotal: 1098,
-    deliveryFee: 0,
-    discount: 0,
-    total: 1098,
-    status: 'Cancelled',
-    orderStatus: 'cancelled',
-    paymentStatus: 'refunded',
-    deliveryAddress: {
-      id: 'loc-blr-1',
-      label: 'Home',
-      address: 'Indiranagar 100ft Road',
-      city: 'Bengaluru',
-      pincode: '560038',
-    },
-    paymentMethod: 'UPI / PhonePe',
-    customerName: 'Kavitha Reddy',
-    customerPhone: '9740112345',
-    customerEmail: 'kavitha.reddy@gmail.com',
-    deliveryDays: 3,
-    cancelReason: '🚨 Product Item Out of Stock / Kitchen Batch Exhausted: Raw mango seasonal harvest batch completed. Spoke with customer and initiated full refund.',
-    cancelledAt: `${getMockOrderDate(1)} 02:45 PM`,
-    cancelledBy: 'Store Admin',
-  },
-];
-
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [isSupabaseConnected, setIsSupabaseConnected] = useState<boolean>(isSupabaseConfigured());
   const [authLoading, setAuthLoading] = useState(true);
@@ -595,7 +421,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     EMPTY_LOCATION
   );
   const [userProfile, setUserProfile] = useState<UserProfile>(() =>
-    ({ ...MOCK_USER_PROFILE, name: 'Customer', email: '', phone: '' })
+    (emptyCustomerProfile)
   );
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [weeklyHighlights, setWeeklyHighlights] = useState<WeeklyHighlights>(() =>
@@ -715,12 +541,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (hostingerStoreEnabled) {
       const refreshCustomer = async () => {
         const version = ++revision;
+        setAuthLoading(true);
         try {
           const { user } = await storeRequest<{ user: { id: string; email: string } | null }>('auth-session', undefined, false);
           const [profile, history, addresses] = user ? await Promise.all([
-            fetchUserProfile(user.id), fetchAllOrders(), storeRequest<UserLocation[]>('addresses'),
+            fetchUserProfile(user.id), fetchAllOrders(false, user.id), storeRequest<UserLocation[]>('addresses'),
           ]) : [null, [], []];
           if (!isMounted || version !== revision) return;
+          const customerProfile = user ? authenticatedProfile(user, profile) : emptyCustomerProfile;
           setSupabaseUser(user);
           setOrders(history);
           setLocations(addresses);
@@ -729,13 +557,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             setWishlistProductIds(user ? getInitialState('aura_wishlist_' + user.id, []) : []);
           }
           currentUserId = user?.id;
-          setUserProfile({ ...MOCK_USER_PROFILE, id: user?.id ?? '', name: profile?.full_name ?? 'Customer',
-            email: user?.email ?? '', phone: profile?.phone_number ?? '', role: 'customer' });
+          setUserProfile(customerProfile);
         } catch {
           if (isMounted && version === revision) {
             currentUserId = null;
             setSupabaseUser(null); setOrders([]); setLocations([]); setCurrentLocation(EMPTY_LOCATION); setWishlistProductIds([]);
-            setUserProfile({ ...MOCK_USER_PROFILE, name: 'Customer', email: '', phone: '' });
+            setUserProfile(emptyCustomerProfile);
           }
         } finally {
           if (isMounted && version === revision) setAuthLoading(false);
@@ -784,7 +611,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return;
         }
         const [profile, identity, dbOrders, dbAddresses] = await Promise.all([
-          fetchUserProfile(user.id), getCurrentAdminIdentityFromDb(), fetchAllOrders(),
+          fetchUserProfile(user.id), getCurrentAdminIdentityFromDb(), fetchAllOrders(false, user.id),
           hostingerStoreEnabled ? storeRequest<UserLocation[]>('addresses') : Promise.resolve(null),
         ]);
         if (!current()) return;
@@ -794,12 +621,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setCurrentLocation(getInitialState('aura_current_location_' + user.id, EMPTY_LOCATION));
         }
         setSupabaseUser(data.user);
-        setUserProfile({
-          ...MOCK_USER_PROFILE, id: user.id,
-          name: profile?.full_name || user.user_metadata?.full_name || 'Customer',
-          email: user.email || '', phone: profile?.phone_number || '',
-          role: profile?.role || 'customer',
-        });
+        setUserProfile(authenticatedProfile(data.user, profile));
         setOrders(dbOrders);
         if (identity?.isActive) {
           setIsAdminAuthenticated(true);
@@ -825,7 +647,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (changed || !user) {
         setSupabaseUser(null);
         setOrders([]);
-        setUserProfile({ ...MOCK_USER_PROFILE, name: 'Customer', email: '', phone: '' });
+        setUserProfile(emptyCustomerProfile);
         setLocations([]);
         setCurrentLocation(EMPTY_LOCATION);
         if (event !== 'INITIAL_SESSION') setWishlistProductIds([]);

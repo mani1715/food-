@@ -146,13 +146,13 @@ export const CustomerProfilePage: React.FC = () => {
       {/* Profile Header */}
       <div className="bg-neutral-50 border border-neutral-200 rounded-3xl p-6 sm:p-8 shadow-subtle flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
         <div className="flex items-center gap-5">
-          <img src={userProfile.avatar} alt={userProfile.name} className="w-20 h-20 rounded-full object-cover border-2 border-white shadow-subtle shrink-0" />
+          {userProfile.avatar ? <img src={userProfile.avatar} alt={userProfile.name} className="w-20 h-20 rounded-full object-cover border-2 border-white shadow-subtle shrink-0" /> : <span aria-hidden="true" className="grid w-20 h-20 place-items-center rounded-full bg-neutral-200 text-2xl font-bold">{userProfile.name.slice(0, 1).toUpperCase()}</span>}
           <div className="space-y-1">
             <h1 className="text-2xl font-extrabold text-black tracking-tight">{userProfile.name}</h1>
-            <p className="text-xs text-neutral-500 font-mono">{userProfile.email} • {userProfile.phone}</p>
-            <span className="inline-block text-[10px] bg-black text-white font-bold px-2.5 py-0.5 rounded-full mt-1">
+            <p className="text-xs text-neutral-500 font-mono">{[userProfile.email, userProfile.phone].filter(Boolean).join(' • ')}</p>
+            {userProfile.joinedDate && <span className="inline-block text-[10px] bg-black text-white font-bold px-2.5 py-0.5 rounded-full mt-1">
               Member since {userProfile.joinedDate}
-            </span>
+            </span>}
           </div>
         </div>
 
