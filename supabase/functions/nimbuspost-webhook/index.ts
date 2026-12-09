@@ -9,7 +9,9 @@ import { equalSecret, mapNimbusStatusToInternal, sha256Hex } from '../_shared/ni
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'content-type, x-nimbuspost-webhook-secret',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
+const MAX_WEBHOOK_BODY_BYTES = 64 * 1024;
 
 function respond(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -34,7 +36,14 @@ serve(async (req: Request) => {
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
     if (!supabaseUrl || !serviceKey) return respond({ error: 'Server configuration is incomplete' }, 500);
 
+    const advertisedLength = Number(req.headers.get('content-length') || 0);
+    if (Number.isFinite(advertisedLength) && advertisedLength > MAX_WEBHOOK_BODY_BYTES) {
+      return respond({ error: 'Webhook payload is too large' }, 413);
+    }
     const rawBody = await req.text();
+    if (new TextEncoder().encode(rawBody).byteLength > MAX_WEBHOOK_BODY_BYTES) {
+      return respond({ error: 'Webhook payload is too large' }, 413);
+    }
     let body: any;
     try { body = JSON.parse(rawBody); } catch { return respond({ error: 'Invalid JSON payload' }, 400); }
 
@@ -80,12 +89,12 @@ serve(async (req: Request) => {
       p_metadata: { provider_status: String(tracking.status).slice(0, 100) },
     });
     if (error) {
-      console.error('NimbusPost webhook database processing failed:', error.message);
+      console.error('NimbusPost webhook database processing failed.');
       return respond({ error: 'Webhook processing failed; provider may retry' }, 503);
     }
     return respond(data || { success: true });
   } catch (err: any) {
-    console.error('NimbusPost webhook failed:', err?.message || 'unknown error');
+    console.error('NimbusPost webhook failed.');
     return respond({ error: 'Internal server error' }, 500);
   }
 });

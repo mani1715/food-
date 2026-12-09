@@ -1,10 +1,10 @@
 -- ==============================================================================
--- MIGRATION: 20261102_001_staging_shipping_and_nimbuspost.sql
--- TARGET ENVIRONMENT: Staging (aura-foods-staging, mjnktiyufvzkibrsdxug)
+-- MIGRATION: 20261104120000_aishu_shipping_nimbuspost_foundation.sql
+-- TARGET ENVIRONMENT: Any reviewed project with the Aishu Foods core schema
 -- ==============================================================================
 -- PURPOSE:
 -- Installs the complete provider-neutral shipping and NimbusPost foundation schema
--- on the Staging database. This includes shipping settings, pickup locations,
+-- on a reviewed Supabase database. This includes shipping settings, pickup locations,
 -- shipments, shipment tracking events, webhook deduplication, and packaging calculator.
 --
 -- SECURITY IMPACT:
@@ -45,39 +45,58 @@
 -- 1. PRODUCT & VARIANT LEVEL SHIPPING DATA ENHANCEMENTS
 -- ------------------------------------------------------------------------------
 
--- Variant-Level Shipping Fields on product_weight_options
 DO $$
 BEGIN
+    IF to_regclass('public.orders') IS NULL
+       OR to_regclass('public.order_items') IS NULL
+       OR to_regclass('public.products') IS NULL
+       OR to_regclass('public.product_weight_options') IS NULL
+       OR to_regclass('public.stock_history_logs') IS NULL
+       OR to_regclass('public.admin_roles') IS NULL THEN
+        RAISE EXCEPTION 'Aishu core checkout tables are missing; establish and verify the application baseline before shipping setup.';
+    END IF;
     IF NOT EXISTS (
-        SELECT 1 FROM information_schema.columns 
-        WHERE table_schema = 'public' AND table_name = 'product_weight_options' AND column_name = 'shipping_weight_grams'
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'admin_roles' AND column_name = 'permissions'
+          AND udt_name = '_text'
     ) THEN
-        ALTER TABLE public.product_weight_options 
-        ADD COLUMN shipping_weight_grams INTEGER CHECK (shipping_weight_grams > 0),
-        ADD COLUMN package_length_cm NUMERIC(6,2) CHECK (package_length_cm > 0),
-        ADD COLUMN package_width_cm NUMERIC(6,2) CHECK (package_width_cm > 0),
-        ADD COLUMN package_height_cm NUMERIC(6,2) CHECK (package_height_cm > 0),
-        ADD COLUMN is_fragile BOOLEAN DEFAULT false,
-        ADD COLUMN requires_special_handling BOOLEAN DEFAULT false;
+        RAISE EXCEPTION 'admin_roles.permissions must be text[] before shipping setup.';
     END IF;
 END $$;
 
+-- Audit rows are append-only through trusted SECURITY DEFINER functions and
+-- the service role. The table may already exist in the application baseline.
+CREATE TABLE IF NOT EXISTS public.audit_logs (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    actor_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+    actor_email TEXT,
+    action TEXT NOT NULL,
+    entity TEXT NOT NULL,
+    entity_id TEXT,
+    metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_actor_id ON public.audit_logs(actor_id);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_entity ON public.audit_logs(entity, entity_id);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON public.audit_logs(created_at DESC);
+
+-- Variant-Level Shipping Fields on product_weight_options
+ALTER TABLE public.product_weight_options
+    ADD COLUMN IF NOT EXISTS shipping_weight_grams INTEGER CHECK (shipping_weight_grams > 0),
+    ADD COLUMN IF NOT EXISTS package_length_cm NUMERIC(6,2) CHECK (package_length_cm > 0),
+    ADD COLUMN IF NOT EXISTS package_width_cm NUMERIC(6,2) CHECK (package_width_cm > 0),
+    ADD COLUMN IF NOT EXISTS package_height_cm NUMERIC(6,2) CHECK (package_height_cm > 0),
+    ADD COLUMN IF NOT EXISTS is_fragile BOOLEAN DEFAULT false,
+    ADD COLUMN IF NOT EXISTS requires_special_handling BOOLEAN DEFAULT false;
+
 -- Product-Level Shipping Fallback Fields on products
-DO $$
-BEGIN
-    IF NOT EXISTS (
-        SELECT 1 FROM information_schema.columns 
-        WHERE table_schema = 'public' AND table_name = 'products' AND column_name = 'shipping_weight_grams'
-    ) THEN
-        ALTER TABLE public.products 
-        ADD COLUMN shipping_weight_grams INTEGER CHECK (shipping_weight_grams > 0),
-        ADD COLUMN package_length_cm NUMERIC(6,2) CHECK (package_length_cm > 0),
-        ADD COLUMN package_width_cm NUMERIC(6,2) CHECK (package_width_cm > 0),
-        ADD COLUMN package_height_cm NUMERIC(6,2) CHECK (package_height_cm > 0),
-        ADD COLUMN is_fragile BOOLEAN DEFAULT false,
-        ADD COLUMN requires_special_handling BOOLEAN DEFAULT false;
-    END IF;
-END $$;
+ALTER TABLE public.products
+    ADD COLUMN IF NOT EXISTS shipping_weight_grams INTEGER CHECK (shipping_weight_grams > 0),
+    ADD COLUMN IF NOT EXISTS package_length_cm NUMERIC(6,2) CHECK (package_length_cm > 0),
+    ADD COLUMN IF NOT EXISTS package_width_cm NUMERIC(6,2) CHECK (package_width_cm > 0),
+    ADD COLUMN IF NOT EXISTS package_height_cm NUMERIC(6,2) CHECK (package_height_cm > 0),
+    ADD COLUMN IF NOT EXISTS is_fragile BOOLEAN DEFAULT false,
+    ADD COLUMN IF NOT EXISTS requires_special_handling BOOLEAN DEFAULT false;
 
 -- ------------------------------------------------------------------------------
 -- 2. PICKUP LOCATIONS TABLE
@@ -104,6 +123,20 @@ CREATE TABLE IF NOT EXISTS public.shipping_pickup_locations (
 
 CREATE INDEX IF NOT EXISTS idx_shipping_pickup_locations_default ON public.shipping_pickup_locations(is_default) WHERE is_default = true;
 CREATE INDEX IF NOT EXISTS idx_shipping_pickup_locations_active ON public.shipping_pickup_locations(is_active);
+
+-- Database-enforced invariants prevent concurrent admins from creating multiple
+-- default pickup locations. Fail with a clear message if legacy duplicates exist.
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM public.shipping_pickup_locations
+        WHERE is_default GROUP BY is_default HAVING COUNT(*) > 1
+    ) THEN
+        RAISE EXCEPTION 'Resolve duplicate default shipping pickup locations before applying this migration.';
+    END IF;
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_shipping_pickup_single_default
+    ON public.shipping_pickup_locations(is_default) WHERE is_default;
 
 -- Do not seed a fictional pickup address. An administrator must enter and verify
 -- the real NimbusPost pickup location before a shipment can be booked.
@@ -243,6 +276,19 @@ CREATE INDEX IF NOT EXISTS idx_shipments_awb ON public.shipments(awb_number) WHE
 CREATE INDEX IF NOT EXISTS idx_shipments_status ON public.shipments(shipping_status);
 CREATE INDEX IF NOT EXISTS idx_shipments_provider_shipment_id ON public.shipments(provider_shipment_id) WHERE provider_shipment_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_shipments_created_at ON public.shipments(created_at DESC);
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM public.shipments
+        WHERE awb_number IS NOT NULL
+        GROUP BY provider, awb_number
+        HAVING COUNT(*) > 1
+    ) THEN
+        RAISE EXCEPTION 'Resolve duplicate provider/AWB pairs before applying this migration.';
+    END IF;
+END $$;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_shipments_provider_awb
+    ON public.shipments(provider, awb_number) WHERE awb_number IS NOT NULL;
 
 -- Unique index to prevent multiple active outbound shipments per order
 CREATE UNIQUE INDEX IF NOT EXISTS uq_active_outbound_shipment_per_order 
@@ -334,7 +380,7 @@ RETURNS BOOLEAN
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
-SET search_path = public, auth
+SET search_path = pg_catalog, public, auth, pg_temp
 AS $$
     SELECT EXISTS (
         SELECT 1
@@ -356,7 +402,7 @@ CREATE OR REPLACE FUNCTION public.is_order_ready_for_shipment(p_order_id TEXT)
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
+SET search_path = pg_catalog, public, auth, pg_temp
 AS $$
 DECLARE
     v_order RECORD;
@@ -378,9 +424,9 @@ BEGIN
     END IF;
 
     -- Order Status Check
-    IF v_order.order_status = 'cancelled' THEN
+    IF v_order.order_status IN ('cancelled', 'shipped', 'out for delivery', 'delivered') THEN
         v_eligible := false;
-        v_reasons := array_append(v_reasons, 'Order is cancelled');
+        v_reasons := array_append(v_reasons, 'Order is already cancelled or has entered/finished carrier delivery');
     END IF;
 
     -- Check if active outbound shipment already exists
@@ -446,7 +492,7 @@ CREATE OR REPLACE FUNCTION public.calculate_order_package_details(p_order_id TEX
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
+SET search_path = pg_catalog, public, auth, pg_temp
 AS $$
 DECLARE
     v_order RECORD;
@@ -594,7 +640,7 @@ CREATE OR REPLACE FUNCTION public.create_manual_shipment(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
+SET search_path = pg_catalog, public, auth, pg_temp
 AS $$
 DECLARE
     v_admin RECORD;
@@ -649,8 +695,14 @@ BEGIN
 
     -- Verify Eligibility
     v_eligibility := public.is_order_ready_for_shipment(p_order_id);
-    IF (v_eligibility->>'eligible')::boolean = false AND p_dead_weight_grams IS NULL THEN
-        RETURN jsonb_build_object('success', false, 'error', 'Order is not eligible for shipment: ' || array_to_string(ARRAY(SELECT jsonb_array_elements_text(v_eligibility->'reasons')), ', '));
+    IF COALESCE((v_eligibility->>'eligible')::boolean, false) = false THEN
+        IF v_eligibility ? 'error' OR p_dead_weight_grams IS NULL OR EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements_text(COALESCE(v_eligibility->'reasons', '[]'::jsonb)) AS reason(value)
+            WHERE reason.value NOT LIKE 'SHIPPING_DATA_INCOMPLETE:%'
+        ) THEN
+            RETURN jsonb_build_object('success', false, 'error', 'Order is not eligible for shipment: ' || array_to_string(ARRAY(SELECT jsonb_array_elements_text(v_eligibility->'reasons')), ', '));
+        END IF;
     END IF;
 
     -- Insert Shipment Record
@@ -760,7 +812,7 @@ CREATE OR REPLACE FUNCTION public.update_shipment_status_secure(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
+SET search_path = pg_catalog, public, auth, pg_temp
 AS $$
 DECLARE
     v_admin RECORD;
@@ -910,7 +962,7 @@ CREATE OR REPLACE FUNCTION public.disposition_returned_food_stock(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
+SET search_path = pg_catalog, public, auth, pg_temp
 AS $$
 DECLARE
     v_admin RECORD;
@@ -1021,7 +1073,7 @@ CREATE OR REPLACE FUNCTION public.check_shipping_serviceability(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
+SET search_path = pg_catalog, public, auth, pg_temp
 AS $$
 DECLARE
     v_settings RECORD;
@@ -1044,7 +1096,7 @@ CREATE OR REPLACE FUNCTION public.get_order_shipping_details(p_order_id TEXT)
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
+SET search_path = pg_catalog, public, auth, pg_temp
 AS $$
 DECLARE
     v_is_staff BOOLEAN;
@@ -1156,10 +1208,10 @@ AS $$
     SELECT p_current = p_next OR CASE p_current
         WHEN 'not_created' THEN p_next IN ('ready_to_ship', 'cancelled')
         WHEN 'ready_to_ship' THEN p_next IN ('shipment_created', 'pickup_scheduled', 'cancelled')
-        WHEN 'shipment_created' THEN p_next IN ('pickup_scheduled', 'picked_up', 'cancelled')
-        WHEN 'pickup_scheduled' THEN p_next IN ('picked_up', 'pickup_failed', 'cancelled')
-        WHEN 'pickup_failed' THEN p_next IN ('pickup_scheduled', 'cancelled')
-        WHEN 'picked_up' THEN p_next IN ('in_transit', 'ndr')
+        WHEN 'shipment_created' THEN p_next IN ('pickup_scheduled', 'picked_up', 'in_transit', 'out_for_delivery', 'delivered', 'cancelled')
+        WHEN 'pickup_scheduled' THEN p_next IN ('picked_up', 'pickup_failed', 'in_transit', 'out_for_delivery', 'delivered', 'cancelled')
+        WHEN 'pickup_failed' THEN p_next IN ('pickup_scheduled', 'picked_up', 'in_transit', 'cancelled')
+        WHEN 'picked_up' THEN p_next IN ('in_transit', 'out_for_delivery', 'delivered', 'ndr')
         WHEN 'in_transit' THEN p_next IN ('out_for_delivery', 'ndr', 'rto_initiated', 'delivered')
         WHEN 'out_for_delivery' THEN p_next IN ('delivered', 'delivery_failed', 'ndr')
         WHEN 'delivery_failed' THEN p_next IN ('out_for_delivery', 'ndr', 'rto_initiated')
@@ -1188,7 +1240,7 @@ CREATE OR REPLACE FUNCTION public.process_nimbuspost_webhook(
 RETURNS JSONB
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = public, auth
+SET search_path = pg_catalog, public, auth, pg_temp
 AS $$
 DECLARE
     v_event_id UUID;
@@ -1252,11 +1304,11 @@ BEGIN
     );
 
     IF p_status = 'delivered' THEN
-        UPDATE public.orders SET order_status = 'delivered', updated_at = v_processed_at WHERE id = v_shipment.order_id;
+        UPDATE public.orders SET order_status = 'delivered' WHERE id = v_shipment.order_id;
     ELSIF p_status = 'out_for_delivery' THEN
-        UPDATE public.orders SET order_status = 'out for delivery', updated_at = v_processed_at WHERE id = v_shipment.order_id;
+        UPDATE public.orders SET order_status = 'out for delivery' WHERE id = v_shipment.order_id;
     ELSIF p_status IN ('picked_up', 'in_transit') THEN
-        UPDATE public.orders SET order_status = 'shipped', updated_at = v_processed_at WHERE id = v_shipment.order_id;
+        UPDATE public.orders SET order_status = 'shipped' WHERE id = v_shipment.order_id;
     END IF;
 
     UPDATE public.shipping_webhook_events
@@ -1279,6 +1331,7 @@ ALTER TABLE public.shipments ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.shipment_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.shipping_webhook_events ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.shipment_attempts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
 
 -- 1. shipping_pickup_locations
 DROP POLICY IF EXISTS "Staff can manage pickup locations" ON public.shipping_pickup_locations;
@@ -1350,16 +1403,64 @@ CREATE POLICY "Admins can view shipment attempts"
     TO authenticated
     USING (public.has_shipping_permission('shipping.read'));
 
+DROP POLICY IF EXISTS "Shipping staff can view audit logs" ON public.audit_logs;
+CREATE POLICY "Shipping staff can view audit logs"
+    ON public.audit_logs FOR SELECT
+    TO authenticated
+    USING (public.has_shipping_permission('shipping.read'));
+
 -- Grant execute on shipping RPCs
-REVOKE ALL ON FUNCTION public.is_order_ready_for_shipment(TEXT) FROM PUBLIC, anon;
-REVOKE ALL ON FUNCTION public.calculate_order_package_details(TEXT) FROM PUBLIC, anon;
+REVOKE ALL ON FUNCTION public.has_shipping_permission(TEXT) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.has_shipping_permission(TEXT) TO authenticated, service_role;
+
+REVOKE ALL ON FUNCTION public.is_order_ready_for_shipment(TEXT) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.calculate_order_package_details(TEXT) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.create_manual_shipment(TEXT, TEXT, TEXT, TEXT, INTEGER, NUMERIC, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.update_shipment_status_secure(UUID, TEXT, TEXT, TEXT, TEXT) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.disposition_returned_food_stock(UUID, TEXT, TEXT, JSONB) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.check_shipping_serviceability(TEXT, TEXT, INTEGER, BOOLEAN) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.get_order_shipping_details(TEXT) FROM PUBLIC, anon, authenticated, service_role;
+
 GRANT EXECUTE ON FUNCTION public.is_order_ready_for_shipment(TEXT) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.calculate_order_package_details(TEXT) TO authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.create_manual_shipment(TEXT, TEXT, TEXT, TEXT, INTEGER, NUMERIC, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.update_shipment_status_secure(UUID, TEXT, TEXT, TEXT, TEXT) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.disposition_returned_food_stock(UUID, TEXT, TEXT, JSONB) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.check_shipping_serviceability(TEXT, TEXT, INTEGER, BOOLEAN) TO authenticated, anon;
-REVOKE ALL ON FUNCTION public.get_order_shipping_details(TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_order_shipping_details(TEXT) TO authenticated;
+
+-- Explicit table grants accompany the RLS policies above. Browser roles can
+-- read settings, manage pickup records only as authorized staff, and read only
+-- shipment/event rows allowed by the customer/staff policies. All writes to
+-- operational shipment state go through trusted functions or service-role code.
+REVOKE ALL PRIVILEGES ON TABLE
+    public.shipping_pickup_locations,
+    public.shipping_settings,
+    public.shipments,
+    public.shipment_events,
+    public.shipping_webhook_events,
+    public.shipment_attempts,
+    public.audit_logs
+FROM PUBLIC, anon, authenticated;
+
+GRANT SELECT ON TABLE public.shipping_settings TO anon, authenticated;
+GRANT UPDATE ON TABLE public.shipping_settings TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.shipping_pickup_locations TO authenticated;
+GRANT SELECT ON TABLE
+    public.shipments,
+    public.shipment_events,
+    public.shipping_webhook_events,
+    public.shipment_attempts,
+    public.audit_logs
+TO authenticated;
+GRANT ALL PRIVILEGES ON TABLE
+    public.shipping_pickup_locations,
+    public.shipping_settings,
+    public.shipments,
+    public.shipment_events,
+    public.shipping_webhook_events,
+    public.shipment_attempts,
+    public.audit_logs
+TO service_role;
 
 -- End of Migration 011

@@ -42,7 +42,7 @@ ALTER TABLE public.store_settings
 INSERT INTO public.store_settings (id, payment_enabled, site_logo_url, updated_at)
 VALUES ('default', false, '/aishu-logo.jpg', NOW())
 ON CONFLICT (id) DO UPDATE
-SET payment_enabled = COALESCE(public.store_settings.payment_enabled, false),
+SET payment_enabled = false,
     updated_at = NOW();
 
 -- 3. Safely expand orders.payment_status constraint
@@ -56,17 +56,46 @@ END $$;
 -- 4. Ensure RLS is active on store_settings
 ALTER TABLE public.store_settings ENABLE ROW LEVEL SECURITY;
 
+-- Replace all existing policies so inherited permissive policies cannot let
+-- browser roles alter the store-wide payment policy.
+DO $$
+DECLARE
+    v_policy RECORD;
+BEGIN
+    FOR v_policy IN
+        SELECT policyname FROM pg_policies
+        WHERE schemaname = 'public' AND tablename = 'store_settings'
+    LOOP
+        EXECUTE format('DROP POLICY %I ON public.store_settings', v_policy.policyname);
+    END LOOP;
+END $$;
+
+REVOKE ALL PRIVILEGES ON TABLE public.store_settings FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.store_settings TO anon, authenticated;
+GRANT INSERT, UPDATE ON TABLE public.store_settings TO authenticated;
+GRANT ALL PRIVILEGES ON TABLE public.store_settings TO service_role;
+
 -- 5. Public read policy for store settings
-DROP POLICY IF EXISTS "Public can view store settings" ON public.store_settings;
 CREATE POLICY "Public can view store settings"
     ON public.store_settings FOR SELECT
     TO anon, authenticated
     USING (true);
 
--- 6. Admin management policy for store settings
-DROP POLICY IF EXISTS "Admins can manage store settings" ON public.store_settings;
-CREATE POLICY "Admins can manage store settings"
-    ON public.store_settings FOR ALL
+-- 6. Admin policies limit mutations to INSERT and UPDATE.
+CREATE POLICY "Admins can insert store settings"
+    ON public.store_settings FOR INSERT
+    TO authenticated
+    WITH CHECK (
+        EXISTS (
+            SELECT 1 FROM public.admin_roles ar
+            WHERE ar.user_id = auth.uid()
+              AND ar.status = 'active'
+              AND (ar.role IN ('admin', 'super_admin') OR 'settings.write' = ANY(COALESCE(ar.permissions, ARRAY[]::TEXT[])))
+        )
+    );
+
+CREATE POLICY "Admins can update store settings"
+    ON public.store_settings FOR UPDATE
     TO authenticated
     USING (
         EXISTS (

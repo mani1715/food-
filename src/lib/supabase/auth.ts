@@ -1,4 +1,5 @@
 import { supabase } from './client';
+import { hostingerStoreEnabled, storeRequest } from '../hostinger/store';
 import { DbProfile, DbAdminProfile, DbAdminRole, DbCustomerAddress } from './types';
 
 export const signUpCustomer = async (
@@ -35,6 +36,11 @@ export const signInCustomer = async (email: string, password: string) => {
 };
 
 export const signOutUser = async () => {
+  if (hostingerStoreEnabled) {
+    await storeRequest('auth-logout', {}, false);
+    window.location.replace('/login');
+    return;
+  }
   const { error } = await supabase.auth.signOut();
   if (error) throw error;
 };
@@ -46,6 +52,7 @@ export const getCurrentSession = async () => {
 };
 
 export const getCustomerProfile = async (userId: string): Promise<DbProfile | null> => {
+  if (hostingerStoreEnabled) return storeRequest<DbProfile>('profile');
   const { data, error } = await supabase
     .from('profiles')
     .select('*')

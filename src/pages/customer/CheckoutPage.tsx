@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { hostingerStoreEnabled } from '../../lib/hostinger/store';
 import { useApp } from '../../context/AppContext';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { MapPin, CreditCard, Smartphone, DollarSign, ShieldCheck, ArrowRight, Navigation, User, Phone, Mail, FileText, Home, Briefcase, Tag, Gift, AlertCircle } from 'lucide-react';
@@ -6,7 +7,8 @@ import { MapPin, CreditCard, Smartphone, DollarSign, ShieldCheck, ArrowRight, Na
 import { validateEmail, validateIndianPhone, validatePincode } from '../../utils/security';
 
 export const CheckoutPage: React.FC = () => {
-  const { cartItems, userProfile, locations, currentLocation, setCurrentLocation, createOrder, addToast, getBestCartOffer, paymentEnabled } = useApp();
+  const { cartItems, storeInfo, userProfile, locations, currentLocation, setCurrentLocation, createOrder, addToast, getBestCartOffer, paymentEnabled: storePaymentEnabled } = useApp();
+  const paymentEnabled = storePaymentEnabled && !hostingerStoreEnabled;
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -47,7 +49,7 @@ export const CheckoutPage: React.FC = () => {
   const couponDiscount = passedState?.couponDiscount || 0;
   const totalDiscount = cartOfferDiscount + couponDiscount;
 
-  const isFreeDeliveryQualified = subtotal > 499 || isFreeShipping || (bestOffer?.offerType === 'free_shipping');
+  const isFreeDeliveryQualified = subtotal > (hostingerStoreEnabled ? storeInfo.freeShippingThreshold : 499) || isFreeShipping || (bestOffer?.offerType === 'free_shipping');
   const deliveryFee = isFreeDeliveryQualified || subtotal === 0 ? 0 : 49;
   const grandTotal = Math.max(0, subtotal + deliveryFee - totalDiscount);
 
@@ -112,7 +114,7 @@ export const CheckoutPage: React.FC = () => {
   };
 
   const [idempotencyKey] = useState<string>(
-    () => `idem-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`
+    () => crypto.randomUUID()
   );
 
   const handlePlaceOrder = async (e: React.FormEvent) => {

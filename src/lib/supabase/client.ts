@@ -50,6 +50,7 @@ function createSafeSupabaseClient(): SupabaseClient {
     return createClient(validatedConfig.supabaseUrl, validatedConfig.supabaseAnonKey, {
       auth: {
         persistSession: true,
+        ...(import.meta.env?.VITE_HOSTINGER_STORE === 'true' ? { storage: sessionStorage } : {}),
         autoRefreshToken: true,
         detectSessionInUrl: true,
       },

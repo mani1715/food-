@@ -10,12 +10,12 @@ export function equalSecret(a, b) {
 
 export function mapNimbusStatusToInternal(status) {
   const value = String(status || '').toLowerCase().trim();
-  if (value.includes('rto delivered')) return 'rto_delivered';
+  if (value.includes('rto delivered') || value.includes('returned to sender')) return 'rto_delivered';
   if (value.includes('rto in transit')) return 'rto_in_transit';
   if (value.includes('rto initiated') || value.includes('return to origin')) return 'rto_initiated';
   if (value.includes('return requested')) return 'return_requested';
   if (value.includes('return in transit')) return 'return_in_transit';
-  if (value === 'returned' || value.includes('returned to sender')) return 'returned';
+  if (value === 'returned') return 'returned';
   if (value.includes('pickup failed')) return 'pickup_failed';
   if (value.includes('pickup scheduled') || value.includes('booked') || value.includes('manifest')) return 'pickup_scheduled';
   if (value.includes('picked up') || value.includes('pickup done')) return 'picked_up';

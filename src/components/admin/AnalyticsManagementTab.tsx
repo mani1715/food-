@@ -1,5 +1,8 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
+import { fetchAllOrders } from '../../lib/supabase/orders';
+import { hostingerStoreEnabled } from '../../lib/hostinger/store';
+import type { Order } from '../../types';
 import {
   TrendingUp,
   ShoppingBag,
@@ -23,9 +26,19 @@ export const AnalyticsManagementTab: React.FC = () => {
   const {
     products,
     categories,
-    orders,
+    orders: customerOrders,
     addToast,
   } = useApp();
+  const [staffOrders, setStaffOrders] = useState<Order[] | null>(null);
+  const [loadError, setLoadError] = useState('');
+  React.useEffect(() => {
+    if (!hostingerStoreEnabled) return;
+    let mounted = true;
+    fetchAllOrders(true).then(rows => { if (mounted) setStaffOrders(rows); })
+      .catch(() => { if (mounted) setLoadError('Could not load store orders for this report.'); });
+    return () => { mounted = false; };
+  }, []);
+  const orders = hostingerStoreEnabled ? staffOrders ?? [] : customerOrders;
 
   const [timeRange, setTimeRange] = useState<AdminTimeframe>('all');
   const [selectedDate, setSelectedDate] = useState<string>('');
@@ -152,6 +165,8 @@ export const AnalyticsManagementTab: React.FC = () => {
     }, 400);
   };
 
+  if (loadError) return <p role="alert">{loadError}</p>;
+  if (hostingerStoreEnabled && staffOrders === null) return <p role="status">Loading store orders…</p>;
   return (
     <div className="space-y-8 print:p-0 text-left">
       

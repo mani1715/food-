@@ -1,3 +1,4 @@
+import { hostingerStoreEnabled } from '../../lib/hostinger/store';
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
@@ -97,9 +98,9 @@ export const SettingsManagementTab: React.FC = () => {
   // Reset Confirmation Modal State
   const [showResetConfirm, setShowResetConfirm] = useState(false);
 
-  const handleSaveBusinessProfile = (e: React.FormEvent) => {
+  const handleSaveBusinessProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateStoreInfo({
+    const saved = await updateStoreInfo({
       storeName: draftStoreName.trim(),
       tagline: draftTagline.trim(),
       supportEmail: draftSupportEmail.trim(),
@@ -108,27 +109,27 @@ export const SettingsManagementTab: React.FC = () => {
       fssaiNumber: draftFssaiNumber.trim(),
       gstin: draftGstin.trim(),
     });
-    showSaveSuccess('profile');
+    if (saved) showSaveSuccess('profile');
   };
 
-  const handleSaveCheckoutRules = (e: React.FormEvent) => {
+  const handleSaveCheckoutRules = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateStoreInfo({
+    const saved = await updateStoreInfo({
       minOrderAmount: Number(draftMinOrder) || 0,
       freeShippingThreshold: Number(draftFreeShipping) || 0,
       codEnabled: draftCodEnabled,
       deliveryTimeNotice: draftDeliveryNotice.trim(),
     });
-    showSaveSuccess('checkout');
+    if (saved) showSaveSuccess('checkout');
   };
 
-  const handleSaveOperationalStatus = (e: React.FormEvent) => {
+  const handleSaveOperationalStatus = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateStoreInfo({
+    const saved = await updateStoreInfo({
       orderAcceptanceStatus: draftAcceptanceStatus,
       vacationNotice: draftVacationNotice.trim(),
     });
-    showSaveSuccess('operations');
+    if (saved) showSaveSuccess('operations');
   };
 
   const handleCreateStoreAdminSubmit = (e: React.FormEvent) => {
@@ -239,7 +240,7 @@ export const SettingsManagementTab: React.FC = () => {
             { id: 'team', label: 'Team Access (RBAC)', icon: <Users className="w-3.5 h-3.5" /> },
             { id: 'system', label: 'Data & Maintenance', icon: <RotateCcw className="w-3.5 h-3.5" /> },
             ...(isSuperAdmin ? [{ id: 'superadmin', label: '👑 Master Governance', icon: <Crown className="w-3.5 h-3.5" /> }] : []),
-          ].map((tab) => {
+          ].filter(tab => !hostingerStoreEnabled || !['team','superadmin'].includes(tab.id)).map((tab) => {
             const isActive = activeSubTab === tab.id;
             return (
               <button
@@ -263,7 +264,7 @@ export const SettingsManagementTab: React.FC = () => {
       <div className="space-y-8">
 
         {/* 👑 MEGA SUPER ADMIN MASTER CONTROL (EXCLUSIVE & PRIVATE FOR ROOT SUPER ADMIN) */}
-        {isSuperAdmin && shouldShowSection('superadmin') && (
+        {!hostingerStoreEnabled && isSuperAdmin && shouldShowSection('superadmin') && (
           <div className="bg-gradient-to-br from-neutral-900 via-black to-neutral-950 text-white border-2 border-amber-500/60 rounded-3xl p-6 sm:p-8 shadow-modal space-y-6 relative overflow-hidden">
             <div className="absolute top-0 right-0 w-96 h-96 bg-amber-500/10 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20"></div>
 
@@ -612,7 +613,7 @@ export const SettingsManagementTab: React.FC = () => {
                   </div>
                   <button
                     type="button"
-                    disabled={isSavingPaymentPolicy}
+                    disabled={hostingerStoreEnabled || isSavingPaymentPolicy}
                     onClick={async () => {
                       setIsSavingPaymentPolicy(true);
                       try {
@@ -627,7 +628,7 @@ export const SettingsManagementTab: React.FC = () => {
                         : 'bg-rose-700 hover:bg-rose-800 text-white'
                     }`}
                   >
-                    {isSavingPaymentPolicy ? 'SAVING…' : paymentEnabled ? 'SWITCH TO DENY ✕' : 'SWITCH TO ALLOW ✓'}
+                    {hostingerStoreEnabled ? 'COD only on Hostinger' : isSavingPaymentPolicy ? 'SAVING…' : paymentEnabled ? 'SWITCH TO DENY ✕' : 'SWITCH TO ALLOW ✓'}
                   </button>
                 </div>
 
@@ -781,7 +782,7 @@ export const SettingsManagementTab: React.FC = () => {
         )}
 
         {/* 4. SUB-ADMIN TEAM & ROLE-BASED ACCESS CONTROL (RBAC) */}
-        {shouldShowSection('team') && (
+        {!hostingerStoreEnabled && shouldShowSection('team') && (
           <div className="bg-white border border-neutral-200 rounded-3xl p-6 sm:p-8 shadow-subtle space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-neutral-100 pb-4">
               <div className="flex items-center gap-3">

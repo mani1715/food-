@@ -105,9 +105,9 @@ export async function getNimbusAuthToken(
       body: JSON.stringify({ key: env.apiKey, email: env.email, password: env.password }),
     });
 
-    const json = await res.json();
+    const json = await res.json().catch(() => ({}));
     if (!res.ok || !json.status) {
-      return { token: null, error: json.message || `NimbusPost login failed (HTTP ${res.status})` };
+      return { token: null, error: `NimbusPost login failed (HTTP ${res.status})` };
     }
 
     const token = typeof json.data === 'string' ? json.data : json.data?.token;
@@ -117,7 +117,7 @@ export async function getNimbusAuthToken(
 
     return { token };
   } catch (err: any) {
-    return { token: null, error: `Network exception during NimbusPost authentication: ${err.message || err}` };
+    return { token: null, error: 'Network exception during NimbusPost authentication' };
   }
 }
 
@@ -148,9 +148,9 @@ export async function checkCourierServiceability(
       }),
     });
 
-    const json = await res.json();
+    const json = await res.json().catch(() => ({}));
     if (!res.ok || !json.status) {
-      return { success: false, couriers: [], error: json.message || `Serviceability check failed (HTTP ${res.status})` };
+      return { success: false, couriers: [], error: `Serviceability check failed (HTTP ${res.status})` };
     }
 
     const rawList = Array.isArray(json.data) ? json.data : [];
@@ -168,7 +168,7 @@ export async function checkCourierServiceability(
     }
     return { success: true, couriers };
   } catch (err: any) {
-    return { success: false, couriers: [], error: `Network exception during serviceability check: ${err.message || err}` };
+    return { success: false, couriers: [], error: 'Network exception during serviceability check' };
   }
 }
 
@@ -221,11 +221,11 @@ export async function createNimbusShipment(
       body: JSON.stringify(payload),
     });
 
-    const json = await res.json();
+    const json = await res.json().catch(() => ({}));
     if (!res.ok || !json.status) {
       return {
         success: false,
-        error: json.message || `Shipment creation failed (HTTP ${res.status})`,
+        error: `Shipment creation failed (HTTP ${res.status})`,
         is_uncertain: res.status >= 500,
       };
     }
@@ -252,7 +252,7 @@ export async function createNimbusShipment(
   } catch (err: any) {
     return {
       success: false,
-      error: `Network timeout/error dispatching shipment: ${err.message || err}`,
+      error: 'Network timeout/error dispatching shipment; provider state requires reconciliation',
       is_uncertain: true,
     };
   }
@@ -275,9 +275,9 @@ export async function trackNimbusShipment(
       },
     });
 
-    const json = await res.json();
+    const json = await res.json().catch(() => ({}));
     if (!res.ok || !json.status) {
-      return { success: false, error: json.message || `Tracking lookup failed (HTTP ${res.status})` };
+      return { success: false, error: `Tracking lookup failed (HTTP ${res.status})` };
     }
 
     const d = json.data || {};
@@ -287,6 +287,6 @@ export async function trackNimbusShipment(
       history: Array.isArray(d.history) ? d.history : [],
     };
   } catch (err: any) {
-    return { success: false, error: `Network exception tracking shipment: ${err.message || err}` };
+    return { success: false, error: 'Network exception tracking shipment' };
   }
 }

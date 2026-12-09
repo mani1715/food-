@@ -107,7 +107,7 @@ export const TrackOrderPage: React.FC = () => {
       const targetPhone10 = isPhoneQuery ? queryDigits.slice(-10) : null;
 
       const matches = orders.filter((o) => {
-        const orderIdMatch = o.id.toLowerCase() === query || o.id.toLowerCase().includes(query);
+        const orderIdMatch = o.id.toLowerCase() === query;
         const orderNumMatch = o.orderNumber.toLowerCase() === query;
         const trackingMatch = o.trackingCode ? o.trackingCode.toLowerCase() === query : false;
         
@@ -184,7 +184,7 @@ export const TrackOrderPage: React.FC = () => {
     navigate('/cart');
   };
 
-  const handleConfirmCancel = () => {
+  const handleConfirmCancel = async () => {
     if (!selectedOrderForCancel) return;
 
     // Prohibit customer self-cancellation of paid orders (matches database security guard)
@@ -204,7 +204,7 @@ export const TrackOrderPage: React.FC = () => {
       return;
     }
 
-    cancelOrder(selectedOrderForCancel.id, cancelReason.trim());
+    if (!await cancelOrder(selectedOrderForCancel.id, cancelReason.trim(), 'Customer')) return;
     setShowCancelModal(false);
     setCancelReason('');
     setSelectedOrderForCancel(null);

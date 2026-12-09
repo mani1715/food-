@@ -4,12 +4,12 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.116.0';
 import {
   getNimbusAuthToken,
   checkCourierServiceability,
-  redactSensitive,
 } from '../_shared/nimbuspost/client.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 
 serve(async (req: Request) => {
@@ -91,7 +91,7 @@ serve(async (req: Request) => {
     });
 
     if (!auth.token) {
-      console.warn('NimbusPost credentials not configured or login failed:', auth.error);
+      console.warn('NimbusPost authentication unavailable; check Edge Function secret presence and provider status.');
       return new Response(
         JSON.stringify({
           success: false,
@@ -120,10 +120,10 @@ serve(async (req: Request) => {
         couriers: result.couriers,
         error: result.error,
       }),
-      { status: 200, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+      { status: result.success ? 200 : 502, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
     );
   } catch (err: any) {
-    console.error('Exception in nimbuspost-serviceability:', err.message || err);
+    console.error('NimbusPost serviceability request failed.');
     return new Response(
       JSON.stringify({ success: false, error: err.message || 'Internal server error' }),
       { status: 500, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }

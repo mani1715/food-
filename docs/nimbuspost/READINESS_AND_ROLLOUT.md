@@ -2,7 +2,7 @@
 
 ## Current safeguards
 
-- Shipping defaults to disabled and test mode in migration `20260918_011_shipping_and_nimbuspost_foundation.sql`.
+- Shipping defaults to disabled and test mode in migration `20261104120000_aishu_shipping_nimbuspost_foundation.sql`.
 - The migration does not invent a pickup address. An operator must configure and verify the actual pickup location.
 - Shipment creation requires an active staff permission, enabled provider settings, a paid or COD order, complete stored parcel data, a valid delivery address, and a configured pickup location.
 - One durable shipment reservation is created before the external booking request. Provider timeouts and database failures hold the reservation for manual reconciliation; they do not automatically create another booking.
@@ -36,13 +36,20 @@ Do not set `NIMBUSPOST_SHIPMENT_CONTRACT_VERIFIED=true`, enable `shipping_settin
 
 ## Staging rollout order
 
-1. Review the migration against the selected staging schema and migration history. The migration assumes the application's core tables, `audit_logs`, `stock_history_logs`, `admin_roles`, `has_admin_permission`, and Supabase Auth are present.
+1. Review the migration against the selected staging schema and migration history. The migration verifies the core checkout tables and `admin_roles.permissions` type; it creates `audit_logs` if the application baseline does not already provide it.
 2. Apply the shipping migration only to staging after reviewing any duplicate webhook hashes, existing shipping objects, constraints, and grants.
-3. Deploy the three NimbusPost Edge Functions with their shared dependencies. Keep `shipping_settings.enabled = false` and `test_mode = true`.
+3. Deploy the three NimbusPost Edge Functions with their shared dependencies and the `supabase/config.toml` JWT settings. Keep `shipping_settings.enabled = false` and `test_mode = true`.
 4. Configure the four required secrets directly in the staging Supabase dashboard; verify presence only.
 5. Configure a NimbusPost test webhook using the confirmed authentication contract. Test invalid secret, valid event, duplicate delivery, stale/out-of-order update, unknown AWB, provider lookup failure, and database failure.
 6. Run serviceability and a provider-approved test booking only if NimbusPost confirms that the account/API is non-billing test mode. Verify the provider booking and local shipment/event/order rows reconcile.
 7. Keep production deployment and production settings as separate approvals.
+
+## Repository state
+
+- The target-neutral shipping schema migration lives in `supabase/migrations/` and uses a 14-digit timestamp.
+- The staging-only payment kill-switch migration lives in `docs/staging-rollout/supabase/migrations/`; it must not be picked up by a production `db push`.
+- NimbusPost secret values are operator-managed and are not included in source or deployment output.
+- The NimbusPost schema and Edge Functions must be verified against the actual staging database before production rollout.
 
 ## Recovery for an uncertain booking
 

@@ -103,12 +103,15 @@ export const updateShippingSettingsInDb = async (
   if (settings.allowReturns !== undefined) dbPayload.allow_returns = settings.allowReturns;
   if (settings.trackingEnabled !== undefined) dbPayload.tracking_enabled = settings.trackingEnabled;
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('shipping_settings')
     .update(dbPayload)
-    .eq('id', 'default_shipping_config');
+    .eq('id', 'default_shipping_config')
+    .select('id')
+    .maybeSingle();
 
   if (error) throw error;
+  if (!data) throw new Error('Shipping settings are not initialized in the database.');
 };
 
 /**
@@ -173,19 +176,28 @@ export const savePickupLocationInDb = async (
 
   if (location.isDefault) {
     // Unset other defaults
-    await supabase.from('shipping_pickup_locations').update({ is_default: false }).neq('id', location.id || 'new');
+    const { error } = await supabase
+      .from('shipping_pickup_locations')
+      .update({ is_default: false })
+      .neq('id', location.id || 'new');
+    if (error) throw error;
   }
 
   if (location.id) {
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('shipping_pickup_locations')
       .update(payload)
-      .eq('id', location.id);
+      .eq('id', location.id)
+      .select('id')
+      .maybeSingle();
     if (error) throw error;
+    if (!data) throw new Error('Pickup location was not found.');
   } else {
     const { error } = await supabase
       .from('shipping_pickup_locations')
-      .insert([payload]);
+      .insert([payload])
+      .select('id')
+      .single();
     if (error) throw error;
   }
 };

@@ -164,7 +164,29 @@ test('NimbusPost Client: createNimbusShipment marks ambiguous network timeouts a
   const res = await createNimbusShipment('token_123', shipmentReq, fakeFetch);
   assert.equal(res.success, false);
   assert.equal(res.is_uncertain, true);
-  assert.match(res.error, /Connection reset/);
+  assert.match(res.error, /requires reconciliation/);
+  assert.doesNotMatch(res.error, /Connection reset/);
+});
+
+test('NimbusPost Client: does not return provider error text that could contain credentials', async () => {
+  const secretEcho = 'request rejected; token=private-provider-token';
+  const auth = await getNimbusAuthToken({ apiKey: 'key', email: 'x@example.com', password: 'password' }, async () => ({
+    ok: false,
+    status: 401,
+    json: async () => ({ status: false, message: secretEcho }),
+  }));
+  assert.equal(auth.token, null);
+  assert.doesNotMatch(auth.error, /private-provider-token/);
+
+  const serviceability = await checkCourierServiceability('token', {
+    pickup_pincode: '500001', delivery_pincode: '560001', weight_kg: 0.5, cod: 0,
+  }, async () => ({
+    ok: false,
+    status: 403,
+    json: async () => ({ status: false, message: secretEcho }),
+  }));
+  assert.equal(serviceability.success, false);
+  assert.doesNotMatch(serviceability.error, /private-provider-token/);
 });
 
 test('NimbusPost Client: trackNimbusShipment retrieves live tracking history', async () => {
@@ -218,7 +240,7 @@ test('NimbusPost webhook utilities authenticate, map terminal statuses, and reje
   assert.equal(equalSecret('shared-secret', 'wrong-secret'), false);
   assert.equal(equalSecret('shared-secret', 'shared-secret-extra'), false);
   assert.equal(mapNimbusStatusToInternal('RTO Delivered'), 'rto_delivered');
-  assert.equal(mapNimbusStatusToInternal('Returned to Sender'), 'returned');
+  assert.equal(mapNimbusStatusToInternal('Returned to Sender'), 'rto_delivered');
   assert.equal(mapNimbusStatusToInternal('provider invented state'), null);
   assert.equal(await sha256Hex('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
 });

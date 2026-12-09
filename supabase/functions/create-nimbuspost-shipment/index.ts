@@ -6,12 +6,13 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.116.0';
 import {
   getNimbusAuthToken,
   createNimbusShipment,
-  NimbusCreateShipmentRequest,
 } from '../_shared/nimbuspost/client.ts';
+import type { NimbusCreateShipmentRequest } from '../_shared/nimbuspost/client.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
 };
 const TERMINAL_SHIPMENT_STATES = new Set(['cancelled', 'returned', 'rto_delivered']);
 
@@ -110,6 +111,14 @@ serve(async (req: Request) => {
         return respond({ success: true, idempotent: true, shipment: existing });
       }
       return respond({ error: 'A shipment attempt is unresolved; reconcile it before retrying', shipment_id: existing.id }, 409);
+    }
+
+    const { data: eligibility, error: eligibilityError } = await supabase.rpc('is_order_ready_for_shipment', {
+      p_order_id: orderId,
+    });
+    if (eligibilityError) return respond({ error: 'Unable to verify order shipment eligibility' }, 503);
+    if (!eligibility?.eligible) {
+      return respond({ error: 'Order is not ready for shipment', reasons: eligibility?.reasons || [] }, 409);
     }
 
     const pickupQuery = supabase
@@ -261,7 +270,7 @@ serve(async (req: Request) => {
 
     return respond({ success: true, shipment: saved });
   } catch (err: any) {
-    console.error('create-nimbuspost-shipment failed:', err?.message || 'unknown error');
+    console.error('create-nimbuspost-shipment failed.');
     return respond({ error: 'Internal server error' }, 500);
   }
 });

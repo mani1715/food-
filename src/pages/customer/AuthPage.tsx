@@ -4,12 +4,12 @@ import { useApp } from '../../context/AppContext';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase/client';
 import { signInCustomer, signUpCustomer, sendPasswordResetEmail, signOutUser } from '../../lib/supabase/auth';
 
-export function AuthPage({ recovery = false }: { recovery?: boolean }) {
+export function AuthPage({ recovery = false, initialMode = 'login' }: { recovery?: boolean; initialMode?: 'login' | 'signup' | 'forgot' }) {
   const { supabaseUser, authLoading } = useApp();
   const [params] = useSearchParams();
   const requested = params.get('next') || '/profile';
   const next = /^\/(profile|orders|wishlist)(\?|$)/.test(requested) ? requested : '/profile';
-  const [mode, setMode] = useState<'login' | 'signup' | 'forgot'>('login');
+  const [mode, setMode] = useState<'login' | 'signup' | 'forgot'>(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -28,7 +28,8 @@ export function AuthPage({ recovery = false }: { recovery?: boolean }) {
       if (recovery) {
         const { error } = await supabase.auth.updateUser({ password });
         if (error) throw error;
-        await signOutUser();
+        const { error: signOutError } = await supabase.auth.signOut();
+        if (signOutError) throw signOutError;
         setComplete(true);
         setMessage('Password updated. Sign in with your new password.');
       } else if (mode === 'signup') {
