@@ -103,6 +103,7 @@ interface AppContextType {
 
   // Catalog & State
   products: Product[];
+  catalogLoading: boolean;
   categories: ProductCategory[];
   siteLogo: string;
   cartItems: CartItem[];
@@ -378,6 +379,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [authLoading, setAuthLoading] = useState(true);
   const [supabaseUser, setSupabaseUser] = useState<any>(null);
 
+  const [catalogLoading, setCatalogLoading] = useState(hostingerStoreEnabled || isSupabaseConfigured());
   const [products, setProducts] = useState<Product[]>(() =>
     hostingerStoreEnabled ? [] : getInitialState('aura_products', MOCK_PRODUCTS)
   );
@@ -523,6 +525,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       } catch (err) {
         console.warn('Could not load data from Supabase DB, using default state:', err);
+      } finally {
+        if (isMounted) setCatalogLoading(false);
       }
     };
 
@@ -541,9 +545,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (hostingerStoreEnabled) {
       const refreshCustomer = async () => {
         const version = ++revision;
-        setAuthLoading(true);
         try {
           const { user } = await storeRequest<{ user: { id: string; email: string } | null }>('auth-session', undefined, false);
+          if (!isMounted || version !== revision) return;
+          if ((user?.id ?? null) !== (currentUserId ?? null)) setAuthLoading(true);
           const [profile, history, addresses] = user ? await Promise.all([
             fetchUserProfile(user.id), fetchAllOrders(false, user.id), storeRequest<UserLocation[]>('addresses'),
           ]) : [null, [], []];
@@ -1422,19 +1427,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       idempotencyKey?: string;
     }
   ): Promise<Order> => {
+    if (!supabaseUser?.id) throw new Error('Sign in to place your order.');
     const finalName = sanitizeInput(customerDetails?.name || userProfile.name || 'Customer');
     const finalPhone = sanitizeInput(customerDetails?.phone || userProfile.phone || '');
     const finalEmail = sanitizeInput(customerDetails?.email || userProfile.email || '');
-
-    // Save/Update user profile details if provided
-    if (customerDetails?.name || customerDetails?.phone || customerDetails?.email) {
-      setUserProfile((prev) => ({
-        ...prev,
-        name: finalName,
-        phone: finalPhone,
-        email: finalEmail,
-      }));
-    }
 
     let authoritativeOrder: Order;
 
@@ -2513,6 +2509,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         supabaseUser,
         authLoading,
         products,
+        catalogLoading,
         categories,
         siteLogo,
         cartItems,

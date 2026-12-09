@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { hostingerStoreEnabled } from '../../lib/hostinger/store';
+import { hostingerStoreEnabled, StoreRequestError } from '../../lib/hostinger/store';
 import { useApp } from '../../context/AppContext';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { MapPin, CreditCard, Smartphone, DollarSign, ShieldCheck, ArrowRight, Navigation, User, Phone, Mail, FileText, Home, Briefcase, Tag, Gift, AlertCircle } from 'lucide-react';
@@ -164,6 +164,7 @@ export const CheckoutPage: React.FC = () => {
         address: address.trim(),
         city: city.trim(),
         pincode: pincode.trim(),
+        deliveryNotes: deliveryNotes.trim() || undefined,
       };
       const appliedTitle =
         passedState?.appliedOfferTitle || bestOffer?.title;
@@ -255,6 +256,10 @@ export const CheckoutPage: React.FC = () => {
       }
     } catch (err: any) {
       setIsProcessing(false);
+      if (err instanceof StoreRequestError && err.status === 401) {
+        window.location.replace('/login?next=%2Fcheckout');
+        return;
+      }
       console.error('Order placement failed:', err);
       addToast(
         'Order Placement Notice ⚠️',
@@ -444,6 +449,7 @@ export const CheckoutPage: React.FC = () => {
                 </label>
                 <input
                   type="text"
+                  maxLength={500}
                   value={deliveryNotes}
                   onChange={(e) => setDeliveryNotes(e.target.value)}
                   placeholder="e.g. Leave package with security guard / Call before delivery"

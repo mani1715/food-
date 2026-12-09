@@ -145,8 +145,6 @@ const MainLayout: React.FC = () => {
             <Route path="/products" element={<ProductListingPage />} />
             <Route path="/product/:id" element={<ProductDetailsPage />} />
             <Route path="/cart" element={<CartPage />} />
-            <Route path="/checkout" element={<CheckoutPage />} />
-            <Route path="/order-success/:id" element={<OrderSuccessPage />} />
             <Route path="/our-process" element={<OurProcessPage />} />
             <Route path="/sourcing" element={<RegionalSourcingPage />} />
             <Route path="/quality-promise" element={<QualityPromisePage />} />
@@ -156,6 +154,8 @@ const MainLayout: React.FC = () => {
             <Route path="/reset-password" element={nativeCustomerAuth ? <Navigate to="/forgot-password" replace /> : <AuthPage recovery />} />
             <Route path="/auth/reset-password" element={<AuthPage recovery />} />
             <Route element={<ProtectedRoute />}>
+              <Route path="/checkout" element={<CheckoutPage />} />
+              <Route path="/order-success/:id" element={<OrderSuccessPage />} />
               <Route path="/wishlist" element={<WishlistPage />} />
               <Route path="/profile" element={<CustomerProfilePage />} />
               <Route path="/account" element={<CustomerProfilePage />} />

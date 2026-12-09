@@ -12,6 +12,9 @@ export default function HostingerAuthPage({ mode }: { mode: Mode }) {
 
 function AccountForm({ mode }: { mode: Mode }) {
   const [params] = useSearchParams();
+  const requested = params.get('next') || '/profile';
+  const next = /^\/(account(?:\/change-password|\/recovery-code)?|profile|orders|wishlist|checkout|order-success\/[a-zA-Z0-9_-]+)(\?|$)/.test(requested) ? requested : '/profile';
+  const nextQuery = 'next=' + encodeURIComponent(next);
   const [recoveryCode, setRecoveryCode] = useState('');
   const lock = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -37,16 +40,16 @@ function AccountForm({ mode }: { mode: Mode }) {
       }
       if (!result.success) throw new Error('The request could not be confirmed.');
       if (mode === 'login') {
-        const next = params.get('next') || '/profile';
-        window.location.replace(/^\/(account(?:\/change-password|\/recovery-code)?|profile|orders|wishlist)(\?|$)/.test(next) ? next : '/profile');
+        window.location.replace(next);
       } else {
-        window.location.replace(mode === 'register' ? '/login?registered=1' : '/login?changed=1');
+        window.location.replace('/login?' + (mode === 'register' ? 'registered=1' : 'changed=1') + '&' + nextQuery);
       }
     } catch (err) { setError(err instanceof Error ? err.message : 'Please try again.'); }
     finally { lock.current = false; setBusy(false); }
   }
   return <section className="max-w-md mx-auto my-12 p-6 border rounded-3xl space-y-6">
     <h1 className="text-2xl font-bold">{titles[mode]}</h1>
+    {next === '/checkout' && mode === 'login' && <p>Sign in or create an account to place your order. Your cart is saved.</p>}
     {error && <p role="alert" className="text-red-700">{error}</p>}
     {mode === 'login' && params.has('registered') && <p role="status">Sign in with your account password. If you already had an account, use its existing password.</p>}
     {mode === 'login' && params.has('changed') && <p role="status">Password updated. Sign in again and save a fresh recovery code in your profile.</p>}
@@ -70,8 +73,8 @@ function AccountForm({ mode }: { mode: Mode }) {
         <button className="w-full bg-black text-white rounded-xl p-3 disabled:opacity-50" disabled={busy}>{busy ? 'Please wait…' : titles[mode]}</button>
       </form>}
     <nav className="flex gap-4 flex-wrap text-sm underline" aria-label="Account options">
-      {settings ? <Link to="/profile">Back to profile</Link> : mode !== 'login' && <Link to="/login">Sign in</Link>}
-      {mode === 'login' && <><Link to="/register">Create account</Link><Link to="/forgot-password">Use a saved recovery code</Link></>}
+      {settings ? <Link to="/profile">Back to profile</Link> : mode !== 'login' && <Link to={'/login?' + nextQuery}>Sign in</Link>}
+      {mode === 'login' && <><Link to={'/register?' + nextQuery}>Create account</Link><Link to={'/forgot-password?' + nextQuery}>Use a saved recovery code</Link></>}
     </nav>
   </section>;
 }

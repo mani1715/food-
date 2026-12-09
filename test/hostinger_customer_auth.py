@@ -134,13 +134,19 @@ def run(tmp,stack):
     assert req("home-sections")[0] == []
     assert req("store-settings")[0]["logoUrl"] is None
     req("staff-orders",cookie=c,status=403)
-    cart=dict(customer=dict(name="QA Customer",phone="9000000000"), delivery_address=dict(address="Do not ship",city="Test",pincode="520001"),
+    cart=dict(customer=dict(name="QA Customer",phone="9000000000"), delivery_address=dict(address="Do not ship",city="Test",pincode="520001",deliveryNotes="Keep for pickup"),
               payment_method="COD",items=[dict(product_id="staging-cod-test-20261207",selected_weight="250g",quantity=1)],
               idempotency_key="auth-checkout",expected_total_paise=14900)
+    req("checkout",cart,status=401)
+    req("checkout",dict(cart,expected_customer_id="different-account"),c,status=409)
+    assert sql("SELECT COUNT(*) FROM store_orders")=="0"
+    assert req("catalog")[0][0]["inventory_count"]==5
     req("checkout",dict(cart,expected_total_paise=1),c,status=409)
     order=req("checkout",cart,c)[0]
     assert req("checkout",cart,c)[0]["order_id"]==order["order_id"]
+    assert sql("SELECT customer_id FROM store_orders")==req("auth-session",cookie=c)[0]["user"]["id"]
     history=req("orders",cookie=c)[0]
+    assert history[0]["delivery_address_json"]["deliveryNotes"]=="Keep for pickup"
     assert len(history)==1 and history[0]["order_items"][0]["quantity"]==1 and float(history[0]["grand_total"])==149
     assert req("orders",cookie=second)[0]==[]
     cancel=dict(id=order["order_id"],reason="Test cancellation")
@@ -170,11 +176,11 @@ def run(tmp,stack):
     settings["orderAcceptanceStatus"]="open"
     req("store-settings",dict(storeInfo=settings),**admin)
     assert req("store-settings")[0]["storeInfo"]==settings
-    guest=req("checkout",dict(cart,idempotency_key="guest",expected_total_paise=10000))[0]
-    req("staff-edit-order",dict(id=guest["order_id"],status="processing",days=5,notes="Private staff note"),**admin)
+    second_order=req("checkout",dict(cart,idempotency_key="second",expected_total_paise=10000),second)[0]
+    req("staff-edit-order",dict(id=second_order["order_id"],status="processing",days=5,notes="Private staff note"),**admin)
     assert any(o["admin_notes"]=="Private staff note" for o in req("staff-orders",**admin)[0])
     assert "admin_notes" not in req("orders",cookie=c)[0][0]
-    req("staff-cancel-order",dict(id=guest["order_id"],reason="QA complete"),**admin)
+    req("staff-cancel-order",dict(id=second_order["order_id"],reason="QA complete"),**admin)
     for pos in range(2):
         req("home-sections",dict(section=dict(id=str(pos),title="Section",productIds=[product]),displayOrder=pos),**admin)
     req("reorder-home-sections",dict(ids=["1","0"]),**admin)

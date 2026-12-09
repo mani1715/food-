@@ -38,7 +38,7 @@ for (const [label, state, expected] of [
   });
 }
 
-for (const destination of ['https://evil.example', '//evil.example', '/admin', '/orders?status=active']) {
+for (const destination of ['https://evil.example', '//evil.example', '/admin', '/checkout', '/orders?status=active']) {
   test(`login return destination is constrained: ${destination}`, () => {
     const { AuthPage } = loadComponent('src/pages/customer/AuthPage.tsx', {
       '../../context/AppContext': { useApp: () => ({ authLoading: false, supabaseUser: { id: 'a' } }) },
@@ -50,7 +50,7 @@ for (const destination of ['https://evil.example', '//evil.example', '/admin', '
       },
     });
     const html = renderToStaticMarkup(React.createElement(AuthPage));
-    assert.equal(html, `<span>${destination.startsWith('/orders?') ? destination : '/profile'}</span>`);
+    assert.equal(html, `<span>${destination === '/checkout' || destination.startsWith('/orders?') ? destination : '/profile'}</span>`);
   });
 }
 test('customer profile uses only the current identity and has no sample defaults', () => {

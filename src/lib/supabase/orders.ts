@@ -131,7 +131,7 @@ export const createOrderInDb = async (
     idempotency_key: customerDetails?.idempotencyKey || `idem-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
     customer: {
       name: customerDetails?.name || 'Customer',
-      phone: customerDetails?.phone || '9876543210',
+      phone: customerDetails?.phone || '',
       email: customerDetails?.email || '',
     },
     delivery_address: deliveryAddress,
@@ -146,7 +146,7 @@ export const createOrderInDb = async (
   };
 
   const result = hostingerStoreEnabled
-    ? await storeRequest<any>('checkout', { ...securePayload, expected_total_paise: Math.round(_clientGrandTotal * 100) })
+    ? await storeRequest<any>('checkout', { ...securePayload, expected_customer_id: customerDetails?.userId, expected_total_paise: Math.round(_clientGrandTotal * 100) })
     : await placeOrderInDbSecure(securePayload);
 
   return {

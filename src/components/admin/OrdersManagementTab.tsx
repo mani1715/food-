@@ -1124,6 +1124,7 @@ export const OrdersManagementTab: React.FC = () => {
                 <span className="text-[10px] font-bold text-neutral-400 uppercase block">Delivery Destination</span>
                 <p className="font-bold text-black">{selectedInspectOrder.deliveryAddress?.label || 'Home'} Address</p>
                 <p className="text-neutral-600 leading-relaxed">{selectedInspectOrder.deliveryAddress?.address}</p>
+                {selectedInspectOrder.deliveryAddress?.deliveryNotes && <p>Delivery notes: {selectedInspectOrder.deliveryAddress.deliveryNotes}</p>}
                 <p className="text-neutral-700 font-mono font-bold">
                   {selectedInspectOrder.deliveryAddress?.city} — {selectedInspectOrder.deliveryAddress?.pincode}
                 </p>

@@ -120,6 +120,7 @@ export const OrderSuccessPage: React.FC = () => {
           <div>
             <p className="text-[10px] text-neutral-400 font-bold uppercase">Delivery Address</p>
             <p className="text-xs font-bold text-black">{order.deliveryAddress.label}: {order.deliveryAddress.address}</p>
+            {order.deliveryAddress.deliveryNotes && <p className="text-xs">Delivery notes: {order.deliveryAddress.deliveryNotes}</p>}
           </div>
           <div className="text-right">
             <p className="text-[10px] text-neutral-400 font-bold uppercase">Total</p>

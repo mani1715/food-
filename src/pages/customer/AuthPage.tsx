@@ -8,7 +8,7 @@ export function AuthPage({ recovery = false, initialMode = 'login' }: { recovery
   const { supabaseUser, authLoading } = useApp();
   const [params] = useSearchParams();
   const requested = params.get('next') || '/profile';
-  const next = /^\/(profile|orders|wishlist)(\?|$)/.test(requested) ? requested : '/profile';
+  const next = /^\/(profile|orders|wishlist|checkout|order-success\/[a-zA-Z0-9_-]+)(\?|$)/.test(requested) ? requested : '/profile';
   const [mode, setMode] = useState<'login' | 'signup' | 'forgot'>(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');

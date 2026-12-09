@@ -58,7 +58,7 @@ function ensureCustomer(PDO $db, array $user): void {
         mb_substr((string)($user['user_metadata']['full_name'] ?? 'Customer'),0,160),
         $user['email'] ?? null,$user['phone'] ?? null]);
 }
-function checkout(PDO $db, ?array $user, array $body): array {
+function checkout(PDO $db, array $user, array $body): array {
     if (($body['payment_method'] ?? '') !== 'COD' || !empty($body['coupon_code']) || !empty($body['selected_offer_id'])) {
         failRequest(422, 'This checkout supports standard cash-on-delivery orders.');
     }
@@ -72,8 +72,11 @@ function checkout(PDO $db, ?array $user, array $body): array {
         !is_string($email) || strlen($email)>254 || ($email !== '' && !filter_var($email,FILTER_VALIDATE_EMAIL))) {
         failRequest(422,'Check the contact details.');
     }
+    $notes = $address['deliveryNotes'] ?? '';
+    if (!is_string($notes) || mb_strlen($notes)>500) failRequest(422,'Check the delivery notes.');
     $address = ['address'=>field($address,'address',500),'city'=>field($address,'city',120),
                 'pincode'=>field($address,'pincode',6),'label'=>'Order Address'];
+    if (trim($notes) !== '') $address['deliveryNotes'] = trim($notes);
     if (!preg_match('/^[1-9][0-9]{5}$/D',$address['pincode'])) failRequest(422,'Check the PIN code.');
     $items = $body['items'] ?? null;
     if (!is_array($items) || count($items)<1 || count($items)>50) failRequest(422,'Check your cart.');
@@ -88,16 +91,16 @@ function checkout(PDO $db, ?array $user, array $body): array {
         $lines[$key] = [$product,$weight,$qty];
     }
     ksort($lines);
-    $key = hash('sha256',($user['id'] ?? 'guest').':'.field($body,'idempotency_key',160));
+    $key = hash('sha256',$user['id'].':'.field($body,'idempotency_key',160));
     $expected = $body['expected_total_paise'] ?? null;
     if (!is_int($expected) || $expected<0) failRequest(422,'Refresh checkout and try again.');
     $hash = hash('sha256',json_encode([$name,$phone,$email,$address,$lines,$expected],JSON_THROW_ON_ERROR));
     $id = bin2hex(random_bytes(16));
     $db->beginTransaction();
-    if ($user) ensureCustomer($db,$user);
+    ensureCustomer($db,$user);
     query($db,'INSERT INTO store_orders(id,request_key,payload_hash,customer_id,customer_name,customer_phone,customer_email,delivery_address_json,subtotal_paise,delivery_paise,total_paise)
         VALUES(?,?,?,?,?,?,?,?,0,0,0) ON DUPLICATE KEY UPDATE request_key=request_key',
-        [$id,$key,$hash,$user['id'] ?? null,$name,$phone,$email,json_encode($address,JSON_THROW_ON_ERROR)]);
+        [$id,$key,$hash,$user['id'],$name,$phone,$email,json_encode($address,JSON_THROW_ON_ERROR)]);
     $order = query($db,'SELECT * FROM store_orders WHERE request_key=? FOR UPDATE',[$key])->fetch();
     if ($order['payload_hash'] !== $hash) { $db->rollBack(); failRequest(409,'This checkout request has already been used.'); }
     if ($order['id'] === $id) {
@@ -357,11 +360,16 @@ try {
             if (isset($indices[$item['order_id']])) $result[$indices[$item['order_id']]]['order_items'][]=$item;
         }
     } elseif ($method === 'POST' && $action === 'checkout') {
+        $user = identity($cfg);
+        if (!$user) failRequest(401, 'Sign in to place your order.');
         $raw=file_get_contents('php://input',false,null,0,65537);
         if (strlen($raw)>65536) failRequest(413,'Cart is too large.');
         $body=json_decode($raw,true);
         if (!is_array($body)) failRequest(400,'Invalid checkout request.');
-        $result=checkout($db,identity($cfg),$body);
+        if (isset($body['expected_customer_id']) && $body['expected_customer_id'] !== $user['id']) {
+            failRequest(409, 'Your account changed. Reload checkout to review your order.');
+        }
+        $result=checkout($db,$user,$body);
     } else {
         failRequest(404,'Unknown store operation.');
     }

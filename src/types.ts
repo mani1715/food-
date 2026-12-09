@@ -81,6 +81,7 @@ export interface CartItem {
 }
 
 export interface UserLocation {
+  deliveryNotes?: string;
   id: string;
   label: string; // "Home", "Work", "Other"
   address: string;
