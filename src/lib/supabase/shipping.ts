@@ -103,12 +103,15 @@ export const updateShippingSettingsInDb = async (
   if (settings.allowReturns !== undefined) dbPayload.allow_returns = settings.allowReturns;
   if (settings.trackingEnabled !== undefined) dbPayload.tracking_enabled = settings.trackingEnabled;
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from('shipping_settings')
     .update(dbPayload)
-    .eq('id', 'default_shipping_config');
+    .eq('id', 'default_shipping_config')
+    .select('id')
+    .maybeSingle();
 
   if (error) throw error;
+  if (!data) throw new Error('Shipping settings are not initialized in the database.');
 };
 
 /**
@@ -173,19 +176,28 @@ export const savePickupLocationInDb = async (
 
   if (location.isDefault) {
     // Unset other defaults
-    await supabase.from('shipping_pickup_locations').update({ is_default: false }).neq('id', location.id || 'new');
+    const { error } = await supabase
+      .from('shipping_pickup_locations')
+      .update({ is_default: false })
+      .neq('id', location.id || 'new');
+    if (error) throw error;
   }
 
   if (location.id) {
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('shipping_pickup_locations')
       .update(payload)
-      .eq('id', location.id);
+      .eq('id', location.id)
+      .select('id')
+      .maybeSingle();
     if (error) throw error;
+    if (!data) throw new Error('Pickup location was not found.');
   } else {
     const { error } = await supabase
       .from('shipping_pickup_locations')
-      .insert([payload]);
+      .insert([payload])
+      .select('id')
+      .single();
     if (error) throw error;
   }
 };
@@ -316,6 +328,46 @@ export const dispositionReturnedFoodStockInDb = async (params: {
     throw new Error(data.error || 'Failed to process food return disposition');
   }
   return data;
+};
+
+/**
+ * Check Courier Serviceability with NimbusPost via Edge Function
+ */
+export const checkNimbusServiceability = async (params: {
+  pickupPincode?: string;
+  deliveryPincode: string;
+  weightGrams?: number;
+  isCod?: boolean;
+}): Promise<{ success: boolean; couriers: any[]; message?: string; error?: string }> => {
+  try {
+    const { data, error } = await supabase.functions.invoke('nimbuspost-serviceability', {
+      body: params,
+    });
+    if (error) throw error;
+    return data;
+  } catch (err: any) {
+    return { success: false, couriers: [], error: err.message || 'Serviceability check failed' };
+  }
+};
+
+/**
+ * Create Automated NimbusPost Shipment via Edge Function (Requires Staff Session)
+ */
+export const createNimbusShipmentViaEdge = async (params: {
+  orderId: string;
+  courierId?: string | number;
+  pickupLocationId?: string;
+}): Promise<{ success: boolean; shipment?: any; awb?: string; courier?: string; label_url?: string; error?: string }> => {
+  try {
+    const { data, error } = await supabase.functions.invoke('create-nimbuspost-shipment', {
+      body: params,
+    });
+    if (error) throw error;
+    if (data?.error) throw new Error(data.error);
+    return data;
+  } catch (err: any) {
+    throw new Error(err.message || 'Failed to dispatch shipment via NimbusPost');
+  }
 };
 
 /**

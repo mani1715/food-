@@ -1,4 +1,5 @@
 import { supabase } from './client';
+import { hostingerStoreEnabled, storeRequest } from '../hostinger/store';
 import { Product, ProductCategory, WeightOption } from '../../types';
 import { DbProduct, DbCategory, DbProductWeightOption, DbProductGallery, DbProductIngredient } from './types';
 
@@ -41,6 +42,7 @@ export const mapDbProductToProduct = (
 };
 
 export const fetchAllCategories = async (): Promise<ProductCategory[]> => {
+  if (hostingerStoreEnabled) return storeRequest<ProductCategory[]>('categories', undefined, false);
   const { data, error } = await supabase
     .from('categories')
     .select('*')
@@ -65,7 +67,9 @@ export const fetchAllCategories = async (): Promise<ProductCategory[]> => {
 };
 
 export const fetchAllProducts = async (): Promise<Product[]> => {
-  const { data: dbProducts, error: prodErr } = await supabase
+  const { data: dbProducts, error: prodErr } = hostingerStoreEnabled
+    ? { data: await storeRequest<any[]>('catalog', undefined, false), error: null }
+    : await supabase
     .from('products')
     .select(`
       *,
@@ -99,12 +103,20 @@ export const fetchAllProducts = async (): Promise<Product[]> => {
       .sort((a: any, b: any) => a.display_order - b.display_order)
       .map((i: any) => i.ingredient_name);
 
-    return mapDbProductToProduct(p, catName, weightOpts, galleryImgs, ings);
+    const mapped = mapDbProductToProduct(p, catName, weightOpts, galleryImgs, ings);
+    if (!hostingerStoreEnabled) return mapped;
+    return { ...mapped, ...p.details, category: catName, id: p.id, inventoryCount: Number(p.inventory_count),
+      inStock: !p.details.outOfStock && p.inventory_count > 0,
+      outOfStock: !!p.details.outOfStock || p.inventory_count <= 0, weightOptions: weightOpts };
   });
 };
 
 export const createProductInDb = async (product: Omit<Product, 'id'> & { id?: string }): Promise<Product> => {
   const prodId = product.id || `prod-${Date.now()}`;
+  if (hostingerStoreEnabled) {
+    await storeRequest('product-create', { ...product, id: prodId });
+    return { ...product, id: prodId };
+  }
   const slug = product.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 
   // 1. Fetch category ID if exists
@@ -176,6 +188,7 @@ export const createProductInDb = async (product: Omit<Product, 'id'> & { id?: st
 };
 
 export const updateProductInDb = async (id: string, updated: Partial<Product>) => {
+  if (hostingerStoreEnabled) { await storeRequest('product-edit', { ...updated, id }); return; }
   // Check if product exists in Supabase
   const { data: existing } = await supabase.from('products').select('id').eq('id', id).maybeSingle();
   if (!existing) {
@@ -260,6 +273,7 @@ export const updateProductInDb = async (id: string, updated: Partial<Product>) =
 };
 
 export const deleteProductFromDb = async (id: string) => {
+  if (hostingerStoreEnabled) { await storeRequest('product-archive', { id }); return; }
   // Delete associated child records first
   await supabase.from('product_gallery').delete().eq('product_id', id);
   await supabase.from('product_weight_options').delete().eq('product_id', id);

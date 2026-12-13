@@ -37,6 +37,16 @@ jobs:
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY || 'sb_publishable_KREZO8qrQFap24pBhrQuuw_q8nlcOrs' }}
           VITE_RAZORPAY_KEY_ID: ${{ secrets.VITE_RAZORPAY_KEY_ID }}
           VITE_APP_ENV: production
+          VITE_HOSTINGER_STORE: 'true'
+
+      - name: Package the customer API
+        run: |
+          mkdir -p dist/api
+          for file in store customer-auth order-management catalog-management; do
+            php -l "hostinger/server/$file.php"
+            install -m 0644 "hostinger/server/$file.php" "dist/api/$file.php"
+          done
+          node --test test/auth_routes.test.mjs
 
       - name: Verify Build Output
         run: |

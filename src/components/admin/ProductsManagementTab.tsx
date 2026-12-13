@@ -99,6 +99,7 @@ const PRESET_STATUS_REASONS = [
 
 export const ProductsManagementTab: React.FC = () => {
   const {
+    addToast,
     products,
     categories,
     addCategory,
@@ -416,11 +417,11 @@ export const ProductsManagementTab: React.FC = () => {
   };
 
   // Create New Category Handler with Logo Zoom & Pan
-  const handleCreateCategorySubmit = (e: React.FormEvent) => {
+  const handleCreateCategorySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCatName.trim()) return;
 
-    const createdCat = addCategory(
+    const createdCat = await addCategory(
       newCatName.trim(),
       newCatImage.trim() || 'https://images.unsplash.com/photo-1626777552726-4a6b54c97e46?q=80&w=800&auto=format&fit=crop',
       newCatDescription.trim(),
@@ -429,6 +430,7 @@ export const ProductsManagementTab: React.FC = () => {
       newCatPanY || 0
     );
 
+    if (!createdCat) return;
     if (targetModalForNewCategory === 'add') {
       setNewCategory(createdCat.name);
     } else if (editingProduct) {
@@ -445,7 +447,7 @@ export const ProductsManagementTab: React.FC = () => {
   };
 
   // Add Product Submit
-  const handleAddSubmit = (e: React.FormEvent) => {
+  const handleAddSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim()) return;
 
@@ -458,7 +460,7 @@ export const ProductsManagementTab: React.FC = () => {
       finalIngredients.push(ingredientInput.trim());
     }
 
-    const createdProduct = addProduct({
+    const createdProduct = await addProduct({
       id: newProdId,
       name: newName,
       category: newCategory,
@@ -485,7 +487,8 @@ export const ProductsManagementTab: React.FC = () => {
       inStock: !newOutOfStock && newInventoryCount > 0,
       isHidden: newIsHidden,
       statusReason: newStatusReason.trim() || undefined,
-    });
+    }).catch(() => { addToast('Product could not be saved', 'Check the product details and try again.', 'error'); return null; });
+    if (!createdProduct) return;
 
     // Assign to chosen home showcase sections
     newSelectedSectionIds.forEach((secId) => {
@@ -501,7 +504,7 @@ export const ProductsManagementTab: React.FC = () => {
   };
 
   // Edit Product Submit
-  const handleEditSubmit = (e: React.FormEvent) => {
+  const handleEditSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingProduct) return;
 
@@ -512,7 +515,7 @@ export const ProductsManagementTab: React.FC = () => {
 
     const isOut = editingProduct.outOfStock || (editingProduct.inventoryCount ?? 100) <= 0;
 
-    updateProduct(editingProduct.id, {
+    const saved = await updateProduct(editingProduct.id, {
       name: editingProduct.name,
       category: editingProduct.category,
       price: editingProduct.weightOptions[0]?.price || editingProduct.price,
@@ -540,6 +543,7 @@ export const ProductsManagementTab: React.FC = () => {
       statusReason: editingProduct.statusReason?.trim() || undefined,
     });
 
+    if (!saved) return;
     // Update section memberships for this product
     homeSections.forEach((sec) => {
       const shouldInclude = editSelectedSectionIds.includes(sec.id);

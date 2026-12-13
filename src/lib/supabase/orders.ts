@@ -1,4 +1,5 @@
 import { supabase } from './client';
+import { hostingerStoreEnabled, storeRequest } from '../hostinger/store';
 import { Order, CartItem, UserLocation } from '../../types';
 import { DbOrder, DbOrderItem } from './types';
 
@@ -130,7 +131,7 @@ export const createOrderInDb = async (
     idempotency_key: customerDetails?.idempotencyKey || `idem-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
     customer: {
       name: customerDetails?.name || 'Customer',
-      phone: customerDetails?.phone || '9876543210',
+      phone: customerDetails?.phone || '',
       email: customerDetails?.email || '',
     },
     delivery_address: deliveryAddress,
@@ -144,7 +145,9 @@ export const createOrderInDb = async (
     payment_method: paymentMethod,
   };
 
-  const result = await placeOrderInDbSecure(securePayload);
+  const result = hostingerStoreEnabled
+    ? await storeRequest<any>('checkout', { ...securePayload, expected_customer_id: customerDetails?.userId, expected_total_paise: Math.round(_clientGrandTotal * 100) })
+    : await placeOrderInDbSecure(securePayload);
 
   return {
     id: result.order_id,
@@ -172,8 +175,11 @@ export const createOrderInDb = async (
 /**
  * Fetches all orders with item snapshots for Admin Panel and authenticated history.
  */
-export const fetchAllOrders = async (): Promise<Order[]> => {
-  const { data, error } = await supabase
+export const fetchAllOrders = async (staff = false, customerId?: string): Promise<Order[]> => {
+  if (!staff && !customerId) return [];
+  const readOrders = async () => {
+    if (hostingerStoreEnabled) return { data: await storeRequest<any[]>(staff ? 'staff-orders' : 'orders'), error: null };
+    const query = supabase
     .from('orders')
     .select(`
       *,
@@ -186,6 +192,9 @@ export const fetchAllOrders = async (): Promise<Order[]> => {
       )
     `)
     .order('created_at', { ascending: false });
+    return staff ? await query : await query.eq('customer_id', customerId!);
+  };
+  const { data, error } = await readOrders();
 
   if (error) {
     console.warn('Error fetching orders from Supabase:', error.message);
@@ -228,7 +237,7 @@ export const fetchAllOrders = async (): Promise<Order[]> => {
       id: o.id,
       orderNumber: o.order_number,
       trackingCode: o.tracking_code || undefined,
-      date: o.created_at ? o.created_at.split('T')[0] : new Date().toISOString().split('T')[0],
+      date: o.created_at ? o.created_at.slice(0, 10) : new Date().toISOString().split('T')[0],
       items,
       subtotal: Number(o.subtotal || 0),
       deliveryFee: Number(o.delivery_fee || 0),
@@ -249,6 +258,8 @@ export const fetchAllOrders = async (): Promise<Order[]> => {
       customerPhone: o.customer_phone || undefined,
       customerEmail: o.customer_email || undefined,
       cancelReason: o.cancel_reason || undefined,
+      adminNotes: o.admin_notes ?? undefined,
+      deliveryDays: o.delivery_days ?? undefined,
     };
   });
 };

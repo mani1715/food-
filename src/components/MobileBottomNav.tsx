@@ -6,17 +6,18 @@ import { useApp } from '../context/AppContext';
 export const MobileBottomNav: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { cartItems, wishlistProductIds } = useApp();
+  const { cartItems, wishlistProductIds, supabaseUser, authLoading } = useApp();
 
   const cartCount = cartItems.reduce((acc, i) => acc + i.quantity, 0);
   const path = location.pathname;
 
+  const showSignIn = !authLoading && !supabaseUser;
   const navItems = [
     { id: 'home', label: 'Home', path: '/', icon: <Home className="w-6 h-6 stroke-[2]" /> },
     { id: 'categories', label: 'Categories', path: '/categories', icon: <Grid className="w-6 h-6 stroke-[2]" /> },
     { id: 'wishlist', label: 'Wishlist', path: '/wishlist', icon: <Heart className="w-6 h-6 stroke-[2]" />, badge: wishlistProductIds.length },
     { id: 'cart', label: 'Cart', path: '/cart', icon: <ShoppingBag className="w-6 h-6 stroke-[2]" />, badge: cartCount },
-    { id: 'profile', label: 'Profile', path: '/profile', icon: <User className="w-6 h-6 stroke-[2]" /> },
+    { id: 'profile', label: showSignIn ? 'Sign in' : 'My account', path: showSignIn ? '/login' : '/profile', icon: <User className="w-6 h-6 stroke-[2]" /> },
   ];
 
   // Hide bottom navigation on checkout page to prevent bar collision with checkout CTAs

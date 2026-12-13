@@ -2,6 +2,7 @@ import React, { useState, useRef } from 'react';
 import { UploadCloud, Link as LinkIcon, Check, Loader2 } from 'lucide-react';
 import { isSupabaseConfigured } from '../../lib/supabase/client';
 import { uploadImageToSupabase } from '../../lib/supabase/storage';
+import { hostingerStoreEnabled, storeRequest } from '../../lib/hostinger/store';
 
 interface DragDropImagePickerProps {
   label?: string;
@@ -24,6 +25,7 @@ export const DragDropImagePicker: React.FC<DragDropImagePickerProps> = ({
   const [activeTab, setActiveTab] = useState<'upload' | 'url'>('upload');
   const [urlInput, setUrlInput] = useState(value);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [uploadError, setUploadError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
@@ -41,6 +43,7 @@ export const DragDropImagePicker: React.FC<DragDropImagePickerProps> = ({
   const processFiles = async (files: FileList | File[]) => {
     if (!files || files.length === 0) return;
     setIsProcessing(true);
+    setUploadError('');
 
     const imageFiles = Array.from(files).filter(
       (file) => file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif|svg|avif)$/i.test(file.name)
@@ -51,7 +54,11 @@ export const DragDropImagePicker: React.FC<DragDropImagePickerProps> = ({
       return;
     }
 
-    const readPromises = imageFiles.map(
+    const readPromises = hostingerStoreEnabled ? imageFiles.map(async file => {
+      const form = new FormData();
+      form.append('photo', file);
+      return (await storeRequest<{ url: string }>('photo', form)).url;
+    }) : imageFiles.map(
       (file) =>
         new Promise<string>(async (resolve) => {
           if (isSupabaseConfigured()) {
@@ -90,6 +97,7 @@ export const DragDropImagePicker: React.FC<DragDropImagePickerProps> = ({
         setUrlInput(validUrls[0]);
       }
     } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Photo upload failed.');
       console.error('Error processing files:', err);
       setIsProcessing(false);
     } finally {
@@ -128,6 +136,7 @@ export const DragDropImagePicker: React.FC<DragDropImagePickerProps> = ({
 
   return (
     <div className="space-y-2 text-left">
+      {uploadError && <p role="alert">{uploadError}</p>}
       {label && <label className="block text-xs font-bold uppercase tracking-wider text-neutral-700">{label}</label>}
 
       {/* Mode Selector Tabs */}

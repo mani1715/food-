@@ -250,7 +250,7 @@ export const BannersManagementTab: React.FC = () => {
   };
 
   // Submit banner form
-  const handleSaveBanner = (e: React.FormEvent) => {
+  const handleSaveBanner = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!bannerForm.title.trim() || !bannerForm.image.trim()) return;
 
@@ -262,9 +262,9 @@ export const BannersManagementTab: React.FC = () => {
     };
 
     if (editingBannerId) {
-      updateHeroBanner(editingBannerId, formattedBanner);
+      if (!await updateHeroBanner(editingBannerId, formattedBanner)) return;
     } else {
-      addHeroBanner(formattedBanner);
+      if (!await addHeroBanner(formattedBanner)) return;
     }
 
     setShowBannerModal(false);

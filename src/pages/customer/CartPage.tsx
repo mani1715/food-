@@ -17,11 +17,12 @@ import {
   Zap,
 } from 'lucide-react';
 import { EmptyState } from '../../components/EmptyState';
+import { hostingerStoreEnabled } from '../../lib/hostinger/store';
 import { CartOffer } from '../../types';
 
 export const CartPage: React.FC = () => {
   const {
-    cartItems,
+    cartItems, storeInfo,
     updateCartQuantity,
     removeFromCart,
     clearCart,
@@ -58,7 +59,7 @@ export const CartPage: React.FC = () => {
   }
 
   // Delivery fee logic (Standard free over 499 or free shipping offer)
-  const isFreeDeliveryQualified = subtotal > 499 || isFreeShipping || (activeCartOffer?.offerType === 'free_shipping');
+  const isFreeDeliveryQualified = subtotal > (hostingerStoreEnabled ? storeInfo.freeShippingThreshold : 499) || isFreeShipping || (activeCartOffer?.offerType === 'free_shipping');
   const deliveryFee = isFreeDeliveryQualified || subtotal === 0 ? 0 : 49;
 
   // Coupon discount

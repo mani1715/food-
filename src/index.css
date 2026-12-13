@@ -100,3 +100,26 @@
   animation-play-state: paused;
 }
 
+@keyframes store-logo-opening {
+  0% { opacity: 0; transform: translateY(4px) scale(.96); }
+  25%, 68% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-3px); }
+}
+.opening-logo {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  animation: store-logo-opening 800ms ease-out both;
+}
+.opening-logo img {
+  object-fit: contain;
+  border-radius: 16px;
+  background: white;
+  box-shadow: 0 4px 24px rgb(0 0 0 / 12%);
+}
+@media (prefers-reduced-motion: reduce), print {
+  .opening-logo { display: none; }
+}

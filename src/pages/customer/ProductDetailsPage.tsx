@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import type { Product } from '../../types';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { ProductCard } from '../../components/ProductCard';
 import { BuyAlsoSection } from '../../components/BuyAlsoSection';
@@ -9,10 +10,18 @@ import { motion, AnimatePresence } from 'framer-motion';
 
 export const ProductDetailsPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
+  const { products, catalogLoading } = useApp();
+  const product = products.find(item => item.id === id && !item.isHidden);
+  if (!product) {
+    if (catalogLoading) return <p role="status" className="p-12 text-center">Loading product…</p>;
+    return <section className="p-12 text-center"><h1>Product unavailable</h1><Link className="underline" to="/products">Browse products</Link></section>;
+  }
+  return <ProductDetails key={product.id} product={product} />;
+};
+
+function ProductDetails({ product }: { product: Product }) {
   const navigate = useNavigate();
   const { products, addToCart, wishlistProductIds, toggleWishlist } = useApp();
-
-  const product = products.find((p) => p.id === id) || products[0];
   const isWishlisted = wishlistProductIds.includes(product.id);
 
   const [selectedWeight, setSelectedWeight] = useState(product.defaultWeight || product.weightOptions[0]?.weight);
@@ -38,7 +47,7 @@ export const ProductDetailsPage: React.FC = () => {
 
   const handleBuyNow = () => {
     addToCart(product, selectedWeight, quantity);
-    navigate('/cart');
+    navigate('/checkout');
   };
 
   return (

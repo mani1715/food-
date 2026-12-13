@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Search, Heart, ShoppingBag, User, Package, ChevronDown, Zap, Menu, X, Home, ShieldCheck } from 'lucide-react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 
 interface HeaderProps {
@@ -10,9 +10,12 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({ onOpenSearch }) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { cartItems, wishlistProductIds, headerAnnouncements, siteLogo, categories, headerSettings } = useApp();
+  const { cartItems, wishlistProductIds, headerAnnouncements, siteLogo, categories, headerSettings, supabaseUser, authLoading } = useApp();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
+  const showSignIn = !authLoading && !supabaseUser;
+  const accountPath = showSignIn ? '/login' : '/profile';
+  const accountLabel = showSignIn ? 'Sign in' : 'My account';
   const cartCount = cartItems.reduce((acc, i) => acc + i.quantity, 0);
 
   const activeAnnouncements =
@@ -197,16 +200,14 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSearch }) => {
             </button>
           )}
 
-          {/* Profile / Account Icon (Hidden on mobile < sm, available in bottom nav & drawer) */}
           {headerSettings?.showAccount !== false && (
-            <button
-              onClick={() => navigate('/profile')}
-              className="hidden sm:flex p-2 sm:p-2.5 min-w-[44px] min-h-[44px] text-neutral-900 hover:text-black hover:bg-neutral-100 rounded-2xl transition-all cursor-pointer items-center justify-center"
-              title="Account Profile"
-              aria-label="Account Profile"
+            <Link
+              to={accountPath}
+              className="inline-flex min-h-[44px] items-center justify-center gap-1.5 px-2 sm:px-3 text-sm font-bold whitespace-nowrap text-neutral-900 rounded-xl hover:bg-neutral-100"
             >
-              <User className="w-5 h-5 sm:w-6 sm:h-6 lg:w-7 lg:h-7 stroke-[2]" />
-            </button>
+              <User aria-hidden="true" className="hidden sm:block w-5 h-5" />
+              {accountLabel}
+            </Link>
           )}
 
           {/* Track Order Icon (Hidden on mobile < sm, available in drawer) */}
@@ -314,16 +315,14 @@ export const Header: React.FC<HeaderProps> = ({ onOpenSearch }) => {
               <span>Wishlist ({wishlistProductIds.length})</span>
             </button>
 
-            <button
-              onClick={() => {
-                navigate('/profile');
-                setMobileMenuOpen(false);
-              }}
+            <Link
+              to={accountPath}
+              onClick={() => setMobileMenuOpen(false)}
               className="p-2.5 bg-neutral-50 border border-neutral-200 rounded-xl flex items-center gap-2 text-neutral-800"
             >
-              <User className="w-4 h-4 text-black" />
-              <span>My Profile</span>
-            </button>
+              <User aria-hidden="true" className="w-4 h-4 text-black" />
+              <span>{accountLabel}</span>
+            </Link>
 
             <button
               onClick={() => {

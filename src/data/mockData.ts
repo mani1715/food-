@@ -450,14 +450,6 @@ export const MOCK_PRODUCTS: Product[] = [
   },
 ];
 
-export const MOCK_USER_PROFILE = {
-  name: 'Lakshmi Narayana',
-  email: 'lakshmi.n@example.com',
-  phone: '+91 98765 43210',
-  avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=400&auto=format&fit=crop',
-  joinedDate: 'January 2025',
-};
-
 export const MOCK_LOCATIONS: UserLocation[] = [
   {
     id: 'loc-1',
