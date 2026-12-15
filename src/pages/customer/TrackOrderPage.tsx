@@ -21,7 +21,7 @@ import {
   ExternalLink,
   ShieldCheck,
 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
 import { Order } from '../../types';
 
@@ -57,12 +57,24 @@ const maskCustomerAddress = (address?: string): string => {
 
 export const TrackOrderPage: React.FC = () => {
   const navigate = useNavigate();
-  const { orders, addToCart, cancelOrder, updatePaymentStatus, addToast, isAdminAuthenticated } = useApp();
+  const { orders, products, addToCart, cancelOrder, updatePaymentStatus, addToast, isAdminAuthenticated } = useApp();
 
-  const [searchTerm, setSearchTerm] = useState('');
-  const [matchedOrders, setMatchedOrders] = useState<Order[]>([]);
-  const [searched, setSearched] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const [params] = useSearchParams();
+  const linkedId = params.get('id') || '';
+  const [searchTerm, setSearchTerm] = useState(linkedId);
+  const [submitted, setSubmitted] = useState(linkedId);
+  const query = submitted.trim().replace(/^#/, '').toLowerCase();
+  const searched = query.length > 0;
+  const digits = query.replace(/\D/g, '');
+  const phone = /^[+()\d -]+$/.test(query) && /^(91)?\d{10}$/.test(digits) ? digits.slice(-10) : null;
+  const matchedOrders = orders.filter(order =>
+    [order.id, order.orderNumber, order.trackingCode, order.customerEmail].some(value => value?.trim().toLowerCase() === query) ||
+    (phone && order.customerPhone?.replace(/\D/g, '').slice(-10) === phone));
+  React.useEffect(() => {
+    setSearchTerm(linkedId);
+    setSubmitted(linkedId);
+    setExpandedIndex(0);
+  }, [linkedId]);
   const [expandedIndex, setExpandedIndex] = useState<number | null>(0);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
@@ -79,59 +91,8 @@ export const TrackOrderPage: React.FC = () => {
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    const query = searchTerm.trim().toLowerCase();
-    const queryDigits = query.replace(/\D/g, '');
-
-    if (!query) {
-      addToast('Search Required', 'Please enter your Order ID, Tracking Code, 10-digit Phone, or Email.', 'error');
-      return;
-    }
-
-    const isPhoneQuery = queryDigits.length === 10 || (queryDigits.length === 12 && queryDigits.startsWith('91'));
-    const isEmailQuery = query.includes('@') && query.includes('.');
-    const isOrderOrTracking = query.length >= 4;
-
-    if (!isPhoneQuery && !isEmailQuery && !isOrderOrTracking) {
-      addToast(
-        'Specific Search Required',
-        'To protect customer privacy, please enter a full 10-digit Phone Number, exact Email, or complete Order ID.',
-        'error'
-      );
-      return;
-    }
-
-    setLoading(true);
-    setSearched(true);
-
-    setTimeout(() => {
-      const targetPhone10 = isPhoneQuery ? queryDigits.slice(-10) : null;
-
-      const matches = orders.filter((o) => {
-        const orderIdMatch = o.id.toLowerCase() === query;
-        const orderNumMatch = o.orderNumber.toLowerCase() === query;
-        const trackingMatch = o.trackingCode ? o.trackingCode.toLowerCase() === query : false;
-        
-        // Exact 10-digit Phone Number Matching ONLY (prevents loose 4-digit substring matches)
-        let phoneMatch = false;
-        if (targetPhone10 && o.customerPhone) {
-          const rawDigits = o.customerPhone.replace(/\D/g, '');
-          const last10Digits = rawDigits.length >= 10 ? rawDigits.slice(-10) : rawDigits;
-          phoneMatch = (last10Digits === targetPhone10);
-        }
-        
-        // Exact Email Matching ONLY
-        let emailMatch = false;
-        if (isEmailQuery && o.customerEmail) {
-          emailMatch = (o.customerEmail.trim().toLowerCase() === query);
-        }
-
-        return orderIdMatch || orderNumMatch || trackingMatch || phoneMatch || emailMatch;
-      });
-
-      setMatchedOrders(matches);
-      setExpandedIndex(matches.length > 0 ? 0 : null);
-      setLoading(false);
-    }, 400);
+    setSubmitted(searchTerm);
+    setExpandedIndex(0);
   };
 
   const getStatusIcon = (orderStatus: Order['orderStatus']) => {
@@ -177,9 +138,13 @@ export const TrackOrderPage: React.FC = () => {
   };
 
   const handleReorder = (order: Order) => {
-    order.items.forEach((item) => {
-      addToCart(item.product, item.selectedWeight, item.quantity);
-    });
+    const selected = order.items.map(item => products.find(p => p.id === item.product.id));
+    if (selected.some((product, index) => !product || product.isHidden || product.outOfStock ||
+      !product.weightOptions.some(option => option.weight === order.items[index].selectedWeight))) {
+      addToast('Check availability', 'Please choose an available product and weight.', 'info');
+      return;
+    }
+    order.items.forEach((item, index) => addToCart(selected[index]!, item.selectedWeight, item.quantity));
     addToast('Added to Cart', `${order.items.length} item(s) from Order #${order.orderNumber} added to cart.`, 'success');
     navigate('/cart');
   };
@@ -209,14 +174,6 @@ export const TrackOrderPage: React.FC = () => {
     setCancelReason('');
     setSelectedOrderForCancel(null);
 
-    // Refresh matched state
-    setMatchedOrders((prev) =>
-      prev.map((o) =>
-        o.id === selectedOrderForCancel.id
-          ? { ...o, status: 'Cancelled', orderStatus: 'cancelled', cancelReason: cancelReason.trim() }
-          : o
-      )
-    );
   };
 
   const handleConfirmPayment = async () => {
@@ -261,13 +218,6 @@ export const TrackOrderPage: React.FC = () => {
             );
 
             updatePaymentStatus(selectedOrderForPayment.id, 'completed');
-            setMatchedOrders((prev) =>
-              prev.map((o) =>
-                o.id === selectedOrderForPayment.id
-                  ? { ...o, paymentStatus: 'completed', orderStatus: 'confirmed' }
-                  : o
-              )
-            );
             addToast('Payment Successful! 🎉', 'Your payment was verified. Order is confirmed.', 'success');
           } catch (verifErr: any) {
             addToast('Payment Notice', verifErr.message || 'Payment received. Server is reconciling.', 'info');
@@ -294,7 +244,7 @@ export const TrackOrderPage: React.FC = () => {
         <span className="text-xs font-bold uppercase tracking-widest text-neutral-400">Real-time Order Status</span>
         <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-black">Track Your Order</h1>
         <p className="text-xs sm:text-sm text-neutral-500 font-medium">
-          Enter your <span className="font-bold text-black">Phone Number</span>, <span className="font-bold text-black">Order ID</span> (e.g. Aishu-00142), <span className="font-bold text-black">Tracking Code</span>, or <span className="font-bold text-black">Email Address</span>.
+          Enter your <span className="font-bold text-black">Phone Number</span>, <span className="font-bold text-black">Order ID</span>, <span className="font-bold text-black">Tracking Code</span>, or <span className="font-bold text-black">Email Address</span>.
         </p>
       </div>
 
@@ -313,17 +263,11 @@ export const TrackOrderPage: React.FC = () => {
           </div>
           <button
             type="submit"
-            disabled={loading}
+            disabled={!searchTerm.trim()}
             className="px-8 py-3.5 bg-black hover:bg-neutral-800 text-white rounded-2xl font-extrabold text-sm transition-all shadow-subtle cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2 shrink-0"
           >
-            {loading ? (
-              <span className="animate-pulse">Searching...</span>
-            ) : (
-              <>
-                <Search className="w-4 h-4" />
-                <span>Track Order</span>
-              </>
-            )}
+            <Search className="w-4 h-4" />
+            <span>Track Order</span>
           </button>
         </form>
       </div>
@@ -355,7 +299,7 @@ export const TrackOrderPage: React.FC = () => {
                     >
                       <div className="space-y-1">
                         <div className="flex items-center gap-3">
-                          <h2 className="text-lg sm:text-xl font-extrabold font-mono tracking-tight">Order #{ord.orderNumber}</h2>
+                          <h2 className="break-all text-sm sm:text-lg font-extrabold font-mono tracking-tight">Order ID · {ord.orderNumber}</h2>
                           {matchedOrders.length > 1 && (
                             <span className="bg-neutral-800 text-neutral-300 text-[10px] font-bold px-2.5 py-0.5 rounded-full border border-neutral-700">
                               {idx + 1} of {matchedOrders.length}
@@ -609,7 +553,7 @@ export const TrackOrderPage: React.FC = () => {
                 </p>
               </div>
               <button
-                onClick={() => setSearchTerm('')}
+                onClick={() => { setSearchTerm(''); setSubmitted(''); }}
                 className="px-6 py-2.5 bg-black hover:bg-neutral-800 text-white rounded-xl text-xs font-bold transition-all cursor-pointer"
               >
                 Try Another Search

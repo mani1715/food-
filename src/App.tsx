@@ -1,5 +1,5 @@
 import React, { useState, Suspense, lazy } from 'react';
-import { BrowserRouter, Navigate, Routes, Route, useLocation } from 'react-router-dom';
+import { BrowserRouter, Link, Navigate, Routes, Route, useLocation } from 'react-router-dom';
 import { AppProvider, useApp } from './context/AppContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -137,6 +137,13 @@ const MainLayout: React.FC = () => {
       {/* 2. Customer Header */}
       {!isAdminRoute && <Header onOpenSearch={() => setIsSearchOpen(true)} />}
 
+      {nativeCustomerAuth && ['/', '/products', '/cart'].includes(location.pathname) && (
+        <nav className="flex items-center justify-center gap-6 border-b bg-neutral-50 text-xs font-semibold" aria-label="Delivery">
+          <Link className="py-3 hover:underline" to="/profile?address=new">Set delivery location</Link>
+          <Link className="py-3 hover:underline" to="/orders">My orders</Link>
+        </nav>
+      )}
+
       {/* Main Content Router with Suspense */}
       <main>
         <Suspense fallback={<RouteLoadingFallback />}>
@@ -162,8 +169,8 @@ const MainLayout: React.FC = () => {
               {nativeCustomerAuth && <Route path="/account/change-password" element={<HostingerAuthPage mode="change-password" />} />}
               {nativeCustomerAuth && <Route path="/account/recovery-code" element={<HostingerAuthPage mode="recovery-code" />} />}
               <Route path="/orders" element={<OrdersPage />} />
+              <Route path="/track-order" element={<TrackOrderPage />} />
             </Route>
-            <Route path="/track-order" element={<TrackOrderPage />} />
             <Route path="/categories" element={<CategoriesPage />} />
             <Route path="/help" element={<HelpSupportPage />} />
             <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />

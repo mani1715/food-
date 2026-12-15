@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { LocationDetectorBar } from '../../components/LocationDetectorBar';
 import { hostingerStoreEnabled, StoreRequestError } from '../../lib/hostinger/store';
 import { useApp } from '../../context/AppContext';
 import { useNavigate, useLocation } from 'react-router-dom';
@@ -32,7 +33,7 @@ export const CheckoutPage: React.FC = () => {
   const [paymentMethod, setPaymentMethod] = useState<'UPI' | 'Card' | 'COD'>(() => (paymentEnabled ? 'UPI' : 'COD'));
   const [upiId, setUpiId] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
-  const [isDetecting, setIsDetecting] = useState(false);
+  const [saveAddress, setSaveAddress] = useState(true);
 
   // Sync paymentMethod when store payment policy changes
   React.useEffect(() => {
@@ -54,64 +55,6 @@ export const CheckoutPage: React.FC = () => {
   const grandTotal = Math.max(0, subtotal + deliveryFee - totalDiscount);
 
 
-
-  // Auto-Detect GPS Location directly into Checkout Fields
-  const handleAutoDetectLocation = () => {
-    if (!('geolocation' in navigator)) {
-      addToast('GPS Error', 'Geolocation is not supported by your browser.', 'error');
-      return;
-    }
-
-    setIsDetecting(true);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        try {
-          const { latitude, longitude } = pos.coords;
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=18&addressdetails=1`
-          );
-          if (!res.ok) throw new Error('Location lookup failed');
-          const data = await res.json();
-          const addr = data.address || {};
-
-          const detectedCity =
-            addr.city ||
-            addr.town ||
-            addr.village ||
-            addr.municipality ||
-            addr.suburb ||
-            addr.district ||
-            '';
-
-          const detectedPincode = addr.postcode || '';
-
-          const detectedStreet = [
-            addr.road,
-            addr.suburb,
-            addr.neighbourhood,
-            addr.residential,
-          ]
-            .filter(Boolean)
-            .join(', ') || data.display_name?.split(',').slice(0, 2).join(',') || 'Current Location';
-
-          setAddress(detectedStreet);
-          setCity(detectedCity);
-          setPincode(detectedPincode);
-
-          addToast('Location Detected!', `Auto-filled details for ${detectedCity}, ${detectedPincode}.`, 'success');
-        } catch (err) {
-          addToast('Detection Failed', 'Please enter your address details manually.', 'error');
-        } finally {
-          setIsDetecting(false);
-        }
-      },
-      () => {
-        setIsDetecting(false);
-        addToast('Permission Denied', 'Please allow GPS location or enter details manually.', 'info');
-      },
-      { timeout: 10000, enableHighAccuracy: true }
-    );
-  };
 
   const [idempotencyKey] = useState<string>(
     () => crypto.randomUUID()
@@ -178,7 +121,7 @@ export const CheckoutPage: React.FC = () => {
         discount: totalDiscount,
         appliedOfferTitle: appliedTitle,
         couponCode: couponCode,
-        idempotencyKey: idempotencyKey,
+        idempotencyKey, saveAddress,
       });
 
       // 2. If COD, order is placed immediately
@@ -294,16 +237,12 @@ export const CheckoutPage: React.FC = () => {
                 <span>1. Customer & Delivery Information</span>
               </h3>
 
-              <button
-                type="button"
-                onClick={handleAutoDetectLocation}
-                disabled={isDetecting}
-                className="w-full sm:w-auto px-3 py-1.5 bg-black text-white text-xs font-bold rounded-xl hover:bg-neutral-800 transition-all flex items-center justify-center gap-1.5 shadow-subtle cursor-pointer shrink-0"
-              >
-                <Navigation className={`w-3.5 h-3.5 ${isDetecting ? 'animate-spin' : ''}`} />
-                <span>{isDetecting ? 'Detecting...' : '🎯 Auto-Detect GPS Location'}</span>
-              </button>
             </div>
+            <LocationDetectorBar onDetect={place => {
+              setAddress(place.address);
+              setCity(place.city);
+              setPincode(place.pincode);
+            }} />
 
             {/* Saved Locations Quick Selector */}
             {locations.length > 0 && (
@@ -317,6 +256,7 @@ export const CheckoutPage: React.FC = () => {
                       key={loc.id}
                       type="button"
                       onClick={() => {
+                        setCurrentLocation(loc);
                         setAddress(loc.address);
                         setCity(loc.city);
                         setPincode(loc.pincode);
@@ -325,7 +265,7 @@ export const CheckoutPage: React.FC = () => {
                       className="px-3 py-1.5 rounded-xl border border-neutral-300 bg-white hover:border-black text-xs font-extrabold text-black flex items-center gap-1 transition-all cursor-pointer"
                     >
                       {loc.label === 'Home' ? <Home className="w-3 h-3 text-black" /> : <Briefcase className="w-3 h-3 text-black" />}
-                      <span>{loc.label} ({loc.city})</span>
+                      <span>{loc.label} · {loc.address}, {loc.city} {loc.pincode}</span>
                     </button>
                   ))}
                 </div>
@@ -441,6 +381,14 @@ export const CheckoutPage: React.FC = () => {
                 </div>
               </div>
 
+              {hostingerStoreEnabled && (
+                <label className="flex items-center gap-2 min-h-11 text-sm cursor-pointer">
+                  <input type="checkbox" className="w-4 h-4 accent-black" checked={saveAddress}
+                    onChange={event => setSaveAddress(event.target.checked)} />
+                  Save this address to my account
+                </label>
+              )}
+
               {/* Special Delivery Instructions */}
               <div>
                 <label className="block text-neutral-500 mb-1 flex items-center gap-1">
@@ -467,22 +415,13 @@ export const CheckoutPage: React.FC = () => {
                 <CreditCard className="w-5 h-5 text-black" />
                 <span>2. Payment Option</span>
               </h3>
-              {!paymentEnabled && (
-                <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 border border-amber-200">
-                  Online Paused (COD Only)
-                </span>
-              )}
             </div>
 
-            {!paymentEnabled && (
-              <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 text-amber-700 mt-0.5" />
-                <span className="leading-relaxed">
-                  <strong>Online Payments Temporarily Paused:</strong> Online checkout (UPI & Cards) is currently disabled while payment gateway testing is in progress. You can place your order securely with <strong>Cash on Delivery (COD)</strong>!
-                </span>
-              </div>
-            )}
-
+            {!paymentEnabled ? (
+              <p className="rounded-xl border border-neutral-200 px-4 py-3 text-sm">
+                <strong>Cash on delivery</strong> · Pay ₹{grandTotal} when your order arrives.
+              </p>
+            ) : (
             <div className="grid grid-cols-3 gap-2 sm:gap-3">
               {[
                 { id: 'UPI', label: 'UPI / GPay', icon: <Smartphone className="w-4 h-4" />, disabled: !paymentEnabled },
@@ -508,6 +447,7 @@ export const CheckoutPage: React.FC = () => {
                 </button>
               ))}
             </div>
+            )}
 
             {paymentMethod === 'UPI' && (
               <div className="space-y-1 pt-2 text-xs font-bold text-left">
@@ -536,9 +476,7 @@ export const CheckoutPage: React.FC = () => {
               {cartItems.map((item, idx) => (
                 <div key={idx} className="flex items-center justify-between text-xs font-medium pb-2 border-b border-neutral-200">
                   <div className="flex items-center gap-2">
-                    <span className="w-5 h-5 rounded-full bg-black text-white text-[10px] font-mono font-bold flex items-center justify-center shrink-0">
-                      #{idx + 1}
-                    </span>
+                    <img src={item.product.image} alt="" className="w-12 h-12 rounded-lg object-cover shrink-0" />
                     <div>
                       <p className="font-bold text-black">{item.product.name}</p>
                       <p className="text-[10px] text-neutral-500">Qty: {item.quantity} • Weight: {item.selectedWeight}</p>

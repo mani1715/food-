@@ -185,6 +185,7 @@ interface AppContextType {
       appliedOfferTitle?: string;
       couponCode?: string;
       idempotencyKey?: string;
+      saveAddress?: boolean;
     }
   ) => Promise<Order>;
   updateUserProfile: (profile: Partial<UserProfile>) => Promise<void>;
@@ -445,6 +446,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     hostingerStoreEnabled ? [] : getInitialState('aura_cart_offers', MOCK_CART_OFFERS)
   );
 
+  // Ignore refreshes started before a customer write finished.
+  const customerWrites = React.useRef(0);
+
   // Load data from Supabase when configured
   useEffect(() => {
     if (!hostingerStoreEnabled && !isSupabaseConfigured()) {
@@ -483,6 +487,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         if (dbProductsResult.status === 'fulfilled') {
           setProducts(dbProductsResult.value);
+          if (hostingerStoreEnabled) {
+            const catalog = new Map(dbProductsResult.value.map(product => [product.id, product]));
+            setCartItems(items => items.map(item => {
+              const product = catalog.get(item.product.id);
+              const option = product?.weightOptions.find(opt => opt.weight === item.selectedWeight);
+              return product && option ? { ...item, product, unitPrice: option.price } : item;
+            }));
+          }
         }
         if (dbCategoriesResult.status === 'fulfilled' && (hostingerStoreEnabled || dbCategoriesResult.value.length > 0)) {
           setCategories(dbCategoriesResult.value);
@@ -545,6 +557,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (hostingerStoreEnabled) {
       const refreshCustomer = async () => {
         const version = ++revision;
+        const writes = customerWrites.current;
         try {
           const { user } = await storeRequest<{ user: { id: string; email: string } | null }>('auth-session', undefined, false);
           if (!isMounted || version !== revision) return;
@@ -555,10 +568,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (!isMounted || version !== revision) return;
           const customerProfile = user ? authenticatedProfile(user, profile) : emptyCustomerProfile;
           setSupabaseUser(user);
-          setOrders(history);
-          setLocations(addresses);
+          if (customerWrites.current === writes || user?.id !== currentUserId) {
+            setOrders(history);
+            setLocations(addresses);
+          }
           if (user?.id !== currentUserId) {
-            setCurrentLocation(addresses[0] ?? EMPTY_LOCATION);
+            const preferred = user ? getInitialState<UserLocation>('aura_current_location_' + user.id, EMPTY_LOCATION) : EMPTY_LOCATION;
+            setCurrentLocation(addresses.find(loc => loc.id === preferred.id) ?? addresses[0] ?? EMPTY_LOCATION);
             setWishlistProductIds(user ? getInitialState('aura_wishlist_' + user.id, []) : []);
           }
           currentUserId = user?.id;
@@ -1331,11 +1347,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Saved Delivery Address Management
+  const selectSavedAddress = (address: UserLocation) => {
+    customerWrites.current++;
+    setLocations(prev => [address, ...prev.filter(loc => loc.id !== address.id)]);
+    setCurrentLocation(address);
+  };
+
   const addLocation = async (loc: Omit<UserLocation, 'id'>) => {
     const newLoc: UserLocation = hostingerStoreEnabled
       ? await storeRequest<UserLocation>('add-address', loc)
       : { ...loc, id: `loc-${Date.now()}` };
-    setLocations((prev) => [...prev, newLoc]);
+    selectSavedAddress(newLoc);
     addToast('Address Saved', `${newLoc.label} address saved to your profile.`, 'success');
   };
 
@@ -1344,7 +1366,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try { await storeRequest('remove-address', { id }); }
       catch { addToast('Address could not be removed', 'Please try again.', 'error'); return; }
     }
+    customerWrites.current++;
     setLocations((prev) => prev.filter((l) => l.id !== id));
+    if (currentLocation.id === id) setCurrentLocation(locations.find(loc => loc.id !== id) ?? EMPTY_LOCATION);
     addToast('Address Removed', 'Saved address deleted.', 'info');
   };
 
@@ -1363,7 +1387,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (existingIndex > -1) {
         const updated = [...prev];
-        updated[existingIndex].quantity += quantity;
+        updated[existingIndex] = { product, selectedWeight, unitPrice, quantity: updated[existingIndex].quantity + quantity };
         return updated;
       } else {
         return [...prev, { product, selectedWeight, unitPrice, quantity }];
@@ -1425,6 +1449,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       appliedOfferTitle?: string;
       couponCode?: string;
       idempotencyKey?: string;
+      saveAddress?: boolean;
     }
   ): Promise<Order> => {
     if (!supabaseUser?.id) throw new Error('Sign in to place your order.');
@@ -1438,7 +1463,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const subtotal = cartItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
       const fee = subtotal > (hostingerStoreEnabled ? storeInfo.freeShippingThreshold : 499) ? 0 : 49;
       if (hostingerStoreEnabled && (customerDetails?.appliedOfferTitle || customerDetails?.couponCode || customerDetails?.discount)) {
-        throw new Error('Promotional checkout is unavailable on the staging store.');
+        throw new Error('Remove the promotion to continue with cash on delivery.');
       }
       authoritativeOrder = await createOrderInDb(
         paymentMethod,
@@ -1456,6 +1481,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           appliedOfferTitle: customerDetails?.appliedOfferTitle,
           couponCode: customerDetails?.couponCode,
           idempotencyKey: customerDetails?.idempotencyKey,
+          saveAddress: customerDetails?.saveAddress,
         }
       );
     } else {
@@ -1534,7 +1560,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setStockHistoryLogs((prev) => [...newStockLogs, ...prev]);
     }
 
-    setOrders((prev) => [authoritativeOrder, ...prev]);
+    customerWrites.current++;
+    setOrders(prev => [authoritativeOrder, ...prev.filter(order => order.id !== authoritativeOrder.id)]);
+    if (authoritativeOrder.savedAddress) selectSavedAddress(authoritativeOrder.savedAddress);
 
     // Increment usage count for applied offer / coupon if applicable
     if (customerDetails?.appliedOfferTitle) {

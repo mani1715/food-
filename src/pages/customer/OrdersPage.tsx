@@ -1,3 +1,4 @@
+import { OrderReference } from '../../components/OrderReference';
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { useNavigate } from 'react-router-dom';
@@ -5,10 +6,10 @@ import { RotateCcw } from 'lucide-react';
 import { EmptyState } from '../../components/EmptyState';
 
 export const OrdersPage: React.FC = () => {
-  const { orders, addToCart } = useApp();
+  const { orders, addToCart, products, addToast, locations, addLocation } = useApp();
   const navigate = useNavigate();
 
-  const [activeTab, setActiveTab] = useState<'Active' | 'Delivered' | 'Cancelled'>('Active');
+  const [activeTab, setActiveTab] = useState<'All' | 'Active' | 'Delivered' | 'Cancelled'>('All');
 
   const filteredOrders = orders.filter((o) => {
     if (activeTab === 'Active') return o.status === 'Active';
@@ -27,7 +28,7 @@ export const OrdersPage: React.FC = () => {
 
       {/* Tabs */}
       <div className="flex p-1 bg-neutral-100 border border-neutral-200 rounded-2xl max-w-md">
-        {['Active', 'Delivered', 'Cancelled'].map((tab) => (
+        {['All', 'Active', 'Delivered', 'Cancelled'].map((tab) => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab as any)}
@@ -35,7 +36,7 @@ export const OrdersPage: React.FC = () => {
               activeTab === tab ? 'bg-black text-white shadow-subtle' : 'text-neutral-600 hover:text-black'
             }`}
           >
-            {tab} Orders
+            {tab}
           </button>
         ))}
       </div>
@@ -55,7 +56,7 @@ export const OrdersPage: React.FC = () => {
               
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-neutral-100 pb-4">
                 <div>
-                  <h3 className="text-base font-extrabold text-black font-mono">Order #{ord.orderNumber}</h3>
+                  <OrderReference number={ord.orderNumber} />
                   <p className="text-xs text-neutral-400 font-mono">Placed on {ord.date}</p>
                 </div>
 
@@ -73,6 +74,7 @@ export const OrdersPage: React.FC = () => {
                 {ord.items.map((item, idx) => (
                   <div key={idx} className="flex items-center justify-between text-xs text-neutral-700">
                     <div className="flex items-center gap-2">
+                      <img src={item.product.image} alt="" className="h-12 w-12 rounded-lg object-cover shrink-0" />
                       <span className="font-mono font-bold text-black">{item.quantity}x</span>
                       <span className="font-semibold text-black">{item.product.name} ({item.selectedWeight})</span>
                     </div>
@@ -80,6 +82,19 @@ export const OrdersPage: React.FC = () => {
                   </div>
                 ))}
               </div>
+
+              {ord.deliveryAddress?.address && (
+                <div className="text-xs text-neutral-600 break-words">
+                  <p>{ord.deliveryAddress.address}, {ord.deliveryAddress.city} {ord.deliveryAddress.pincode}</p>
+                  {!locations.some(loc => loc.address === ord.deliveryAddress.address &&
+                    loc.city === ord.deliveryAddress.city && loc.pincode === ord.deliveryAddress.pincode) &&
+                    <button type="button" className="py-2 font-semibold underline text-black" onClick={async () => {
+                      const { address, city, pincode } = ord.deliveryAddress;
+                      try { await addLocation({ label: 'Order Address', address, city, pincode }); }
+                      catch { addToast('Could not save address', 'Check your address in My account and try again.', 'error'); }
+                    }}>Save this delivery address</button>}
+                </div>
+              )}
 
               <div className="pt-3 border-t border-neutral-100 flex items-center justify-between gap-2 flex-wrap">
                 <span className="text-xs text-neutral-500 font-medium">Payment: {ord.paymentMethod}</span>
@@ -92,7 +107,15 @@ export const OrdersPage: React.FC = () => {
                   </button>
                   <button
                     onClick={() => {
-                      ord.items.forEach((i) => addToCart(i.product, i.selectedWeight, i.quantity));
+                      const items = ord.items.map(item => ({
+                        ...item, product: products.find(product => product.id === item.product.id)
+                      }));
+                      if (items.some(item => !item.product || item.product.outOfStock || item.product.isHidden ||
+                        !item.product.weightOptions.some(option => option.weight === item.selectedWeight))) {
+                        addToast('Check availability', 'An item or weight is unavailable. Please choose another option.', 'info');
+                        return;
+                      }
+                      items.forEach(item => addToCart(item.product!, item.selectedWeight, item.quantity));
                       navigate('/cart');
                     }}
                     className="py-2.5 px-3.5 min-h-[40px] bg-black text-white hover:bg-neutral-800 text-xs font-extrabold rounded-xl transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"

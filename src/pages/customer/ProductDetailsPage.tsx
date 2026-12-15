@@ -26,7 +26,8 @@ function ProductDetails({ product }: { product: Product }) {
 
   const [selectedWeight, setSelectedWeight] = useState(product.defaultWeight || product.weightOptions[0]?.weight);
   const [quantity, setQuantity] = useState(1);
-  const [activeImage, setActiveImage] = useState(product.image);
+  const [selectedPhoto, setSelectedPhoto] = useState<string>();
+  const activeImage = selectedPhoto && product.gallery?.includes(selectedPhoto) ? selectedPhoto : product.image;
   const [showLightbox, setShowLightbox] = useState(false);
 
   const isOutOfStock = Boolean(product.outOfStock) || product.inStock === false || (product.inventoryCount ?? 100) <= 0;
@@ -82,7 +83,7 @@ function ProductDetails({ product }: { product: Product }) {
             onClick={() => setShowLightbox(true)}
             className="relative rounded-3xl overflow-hidden aspect-square border border-neutral-200 bg-neutral-100 cursor-zoom-in group shadow-subtle"
           >
-            <img src={activeImage} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+            <img key={activeImage} src={activeImage} alt={product.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
             <span className="absolute bottom-3 right-3 bg-black/80 text-white text-[10px] font-bold px-3 py-1 rounded-full backdrop-blur-md">
               Click to Enlarge 🔍
             </span>
@@ -94,7 +95,7 @@ function ProductDetails({ product }: { product: Product }) {
               {galleryImages.map((img, idx) => (
                 <button
                   key={idx}
-                  onClick={() => setActiveImage(img)}
+                  onClick={() => setSelectedPhoto(img)}
                   className={`w-16 h-16 rounded-2xl overflow-hidden border-2 transition-all cursor-pointer ${
                     activeImage === img ? 'border-black shadow-subtle' : 'border-neutral-200 opacity-60'
                   }`}

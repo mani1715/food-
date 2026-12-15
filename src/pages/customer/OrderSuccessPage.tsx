@@ -1,3 +1,4 @@
+import { OrderReference } from '../../components/OrderReference';
 import React, { useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
@@ -46,8 +47,11 @@ export const OrderSuccessPage: React.FC = () => {
         <h1 className="text-2xl sm:text-4xl font-extrabold text-black tracking-tight">
           Thank You For Your Order!
         </h1>
+        <div className="mt-4 rounded-xl bg-neutral-50 p-4 text-left">
+          <OrderReference number={order.orderNumber} track />
+        </div>
         <p className="text-xs sm:text-sm text-neutral-600">
-          Order <strong className="text-black font-mono">#{order.orderNumber}</strong> {paymentPending ? 'is awaiting payment confirmation. Check its status before attempting another payment.' : 'has been received.'}
+          Your order {paymentPending ? 'is awaiting payment confirmation. Check its status before attempting another payment.' : 'has been received.'}
         </p>
       </div>
 
@@ -70,7 +74,7 @@ export const OrderSuccessPage: React.FC = () => {
               </span>
             </div>
           </div>
-          <span className="text-xs font-mono font-bold text-neutral-500">
+          <span className="text-xs font-mono font-bold text-neutral-500 break-all min-w-0">
             Order #{order.orderNumber}
           </span>
         </div>
@@ -119,7 +123,7 @@ export const OrderSuccessPage: React.FC = () => {
         <div className="flex items-center justify-between border-b border-neutral-200 pb-3">
           <div>
             <p className="text-[10px] text-neutral-400 font-bold uppercase">Delivery Address</p>
-            <p className="text-xs font-bold text-black">{order.deliveryAddress.label}: {order.deliveryAddress.address}</p>
+            <p className="text-xs font-bold text-black">{order.deliveryAddress.label}: {order.deliveryAddress.address}, {order.deliveryAddress.city} {order.deliveryAddress.pincode}</p>
             {order.deliveryAddress.deliveryNotes && <p className="text-xs">Delivery notes: {order.deliveryAddress.deliveryNotes}</p>}
           </div>
           <div className="text-right">
@@ -132,7 +136,10 @@ export const OrderSuccessPage: React.FC = () => {
           <p className="text-[10px] text-neutral-400 font-bold uppercase">Order Items</p>
           {order.items.map((item, idx) => (
             <div key={idx} className="flex items-center justify-between text-xs text-neutral-700">
-              <span>{item.quantity}x {item.product.name} ({item.selectedWeight})</span>
+              <span className="flex items-center gap-2">
+                <img className="h-12 w-12 rounded-lg object-cover" src={item.product.image} alt="" />
+                {item.quantity}x {item.product.name} ({item.selectedWeight})
+              </span>
               <span className="font-mono font-bold">₹{item.unitPrice * item.quantity}</span>
             </div>
           ))}

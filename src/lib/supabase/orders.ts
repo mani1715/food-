@@ -125,6 +125,7 @@ export const createOrderInDb = async (
     appliedOfferTitle?: string;
     couponCode?: string;
     idempotencyKey?: string;
+    saveAddress?: boolean;
   }
 ): Promise<Order> => {
   const securePayload: SecureOrderPlacementRequest = {
@@ -146,12 +147,17 @@ export const createOrderInDb = async (
   };
 
   const result = hostingerStoreEnabled
-    ? await storeRequest<any>('checkout', { ...securePayload, expected_customer_id: customerDetails?.userId, expected_total_paise: Math.round(_clientGrandTotal * 100) })
+    ? await storeRequest<any>('checkout', { ...securePayload, save_address: customerDetails?.saveAddress === true, expected_customer_id: customerDetails?.userId, expected_total_paise: Math.round(_clientGrandTotal * 100) })
     : await placeOrderInDbSecure(securePayload);
 
+  if (hostingerStoreEnabled && (!result?.success || !result.order_id)) {
+    throw new Error('Check My Orders before retrying. The store could not confirm your order ID.');
+  }
+
   return {
+    savedAddress: result.saved_address ?? undefined,
     id: result.order_id,
-    orderNumber: result.order_number,
+    orderNumber: result.order_number || result.order_id,
     paymentSessionToken: result.payment_session_token,
     trackingCode: result.tracking_code,
     date: result.created_at ? result.created_at.split('T')[0] : new Date().toISOString().split('T')[0],
@@ -214,7 +220,7 @@ export const fetchAllOrders = async (staff = false, customerId?: string): Promis
           price: Number(i.unit_price),
           rating: 5.0,
           reviewsCount: 1,
-          image: 'https://images.unsplash.com/photo-1626777552726-4a6b54c97e46?q=80&w=800&auto=format&fit=crop',
+          image: i.image_url || '/aishu-logo.png',
           description: 'Handcrafted food item',
           weightOptions: [{ weight: weightStr, price: Number(i.unit_price) }],
           defaultWeight: weightStr,
@@ -235,7 +241,7 @@ export const fetchAllOrders = async (staff = false, customerId?: string): Promis
 
     return {
       id: o.id,
-      orderNumber: o.order_number,
+      orderNumber: o.order_number || o.id,
       trackingCode: o.tracking_code || undefined,
       date: o.created_at ? o.created_at.slice(0, 10) : new Date().toISOString().split('T')[0],
       items,
@@ -247,11 +253,7 @@ export const fetchAllOrders = async (staff = false, customerId?: string): Promis
       orderStatus: o.order_status || 'placed',
       paymentStatus: o.payment_status || 'completed',
       deliveryAddress: o.delivery_address_json || {
-        id: 'loc-default',
-        label: 'Home',
-        address: 'Customer Address',
-        city: 'Hyderabad',
-        pincode: '500001',
+        id: '', label: 'Address unavailable', address: '', city: '', pincode: '',
       },
       paymentMethod: o.payment_method || 'UPI / PhonePe',
       customerName: o.customer_name || undefined,

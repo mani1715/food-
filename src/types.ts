@@ -127,6 +127,7 @@ export interface UserProfile {
 }
 
 export interface Order {
+  savedAddress?: UserLocation;
   id: string;
   orderNumber: string;
   trackingCode?: string;

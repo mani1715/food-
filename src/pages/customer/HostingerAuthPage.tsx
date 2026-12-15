@@ -15,7 +15,7 @@ function AccountForm({ mode }: { mode: Mode }) {
   const [params] = useSearchParams();
   const { supabaseUser, authLoading } = useApp();
   const requested = params.get('next') || '/profile';
-  const next = /^\/(account(?:\/change-password|\/recovery-code)?|profile|orders|wishlist|checkout|order-success\/[a-zA-Z0-9_-]+)(\?|$)/.test(requested) ? requested : '/profile';
+  const next = /^\/(account(?:\/change-password|\/recovery-code)?|profile|orders|track-order|wishlist|checkout|order-success\/[a-zA-Z0-9_-]+)(\?|$)/.test(requested) ? requested : '/profile';
   const nextQuery = 'next=' + encodeURIComponent(next);
   const [recoveryCode, setRecoveryCode] = useState('');
   const lock = useRef(false);

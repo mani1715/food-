@@ -105,7 +105,7 @@ export const fetchAllProducts = async (): Promise<Product[]> => {
 
     const mapped = mapDbProductToProduct(p, catName, weightOpts, galleryImgs, ings);
     if (!hostingerStoreEnabled) return mapped;
-    return { ...mapped, ...p.details, category: catName, id: p.id, inventoryCount: Number(p.inventory_count),
+    return { ...mapped, ...p.details, image: mapped.image, gallery: mapped.gallery, category: catName, id: p.id, inventoryCount: Number(p.inventory_count),
       inStock: !p.details.outOfStock && p.inventory_count > 0,
       outOfStock: !!p.details.outOfStock || p.inventory_count <= 0, weightOptions: weightOpts };
   });

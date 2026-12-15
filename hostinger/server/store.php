@@ -58,6 +58,20 @@ function ensureCustomer(PDO $db, array $user): void {
         mb_substr((string)($user['user_metadata']['full_name'] ?? 'Customer'),0,160),
         $user['email'] ?? null,$user['phone'] ?? null]);
 }
+// The customer row serializes saves across tabs, including checkout and profile.
+function saveAddress(PDO $db, string $customerId, array $address): array {
+    query($db, 'SELECT id FROM store_customers WHERE id=? FOR UPDATE', [$customerId]);
+    $values = [$customerId, $address['address'], $address['city'], $address['pincode']];
+    $existing = query($db, 'SELECT id,label,address_line AS address,city,pincode FROM store_addresses
+        WHERE customer_id=? AND address_line=? AND city=? AND pincode=? LIMIT 1 FOR UPDATE', $values)->fetch();
+    if ($existing) return $existing;
+    $id = bin2hex(random_bytes(16));
+    $label = $address['label'];
+    query($db, 'INSERT INTO store_addresses(customer_id,address_line,city,pincode,id,label) VALUES(?,?,?,?,?,?)',
+        [...$values, $id, $label]);
+    return ['id'=>$id, 'label'=>$label, 'address'=>$address['address'], 'city'=>$address['city'], 'pincode'=>$address['pincode']];
+}
+
 function checkout(PDO $db, array $user, array $body): array {
     if (($body['payment_method'] ?? '') !== 'COD' || !empty($body['coupon_code']) || !empty($body['selected_offer_id'])) {
         failRequest(422, 'This checkout supports standard cash-on-delivery orders.');
@@ -103,6 +117,7 @@ function checkout(PDO $db, array $user, array $body): array {
         [$id,$key,$hash,$user['id'],$name,$phone,$email,json_encode($address,JSON_THROW_ON_ERROR)]);
     $order = query($db,'SELECT * FROM store_orders WHERE request_key=? FOR UPDATE',[$key])->fetch();
     if ($order['payload_hash'] !== $hash) { $db->rollBack(); failRequest(409,'This checkout request has already been used.'); }
+    $savedAddress = null;
     if ($order['id'] === $id) {
         $subtotal = 0;
         foreach ($lines as [$product,$weight,$qty]) {
@@ -127,11 +142,14 @@ function checkout(PDO $db, array $user, array $body): array {
         }
         $fee = $subtotal > round(100*($rules['freeShippingThreshold'] ?? 499)) ? 0 : 4900;
         if ($expected !== $subtotal+$fee) { $db->rollBack(); failRequest(409,'Prices or offers have changed. Please review your cart.'); }
+        if (($body['save_address'] ?? false) === true) {
+            $savedAddress = saveAddress($db, $user['id'], $address);
+        }
         query($db,'UPDATE store_orders SET subtotal_paise=?,delivery_paise=?,total_paise=? WHERE id=?',[$subtotal,$fee,$subtotal+$fee,$id]);
         $order = query($db,'SELECT * FROM store_orders WHERE id=?',[$id])->fetch();
     }
     $db->commit();
-    return ['success'=>true,'order_id'=>$order['id'],'order_number'=>'Aishu-'.$order['id'],
+    return ['success'=>true,'saved_address'=>$savedAddress,'order_id'=>$order['id'],'order_number'=>'Aishu-'.$order['id'],
         'created_at'=>$order['created_at'],'order_status'=>$order['order_status'],'payment_status'=>$order['payment_status'],
         'payment_method'=>'COD','subtotal'=>$order['subtotal_paise']/100,'delivery_fee'=>$order['delivery_paise']/100,
         'grand_total'=>$order['total_paise']/100,'discount_amount'=>0];
@@ -258,6 +276,7 @@ try {
                     if (!$old) failRequest(404,'Product unavailable.');
                     $hasWeights=array_key_exists('weightOptions',$p);
                     $hasPhotos=array_key_exists('gallery',$p) || array_key_exists('image',$p);
+                    if (isset($p['image']) && !array_key_exists('gallery',$p)) $p['gallery']=[$p['image']];
                     $p=array_replace(json_decode($old['details'],true),
                         ['name'=>$old['name'],'category'=>$old['category'],'description'=>$old['description'],'inventoryCount'=>(int)$old['stock']],$p);
                 }
@@ -275,6 +294,7 @@ try {
                     }
                 }
                 if ($action==='product-create' || $hasPhotos) {
+                    if (isset($p['gallery']) && (!is_array($p['gallery']) || !$p['gallery'])) failRequest(422,'Choose a main product photo.');
                     query($db,'DELETE FROM store_photos WHERE product_id=?',[$id]);
                     foreach (array_unique($p['gallery'] ?? [$p['image'] ?? '']) as $n=>$url) {
                         if (!is_string($url) || strlen($url)>512 || !preg_match('#^(?:/media/products/[0-9a-f]{32}\.(?:jpg|png|webp)$|https://)#D',$url)) failRequest(422,'Check the product photo.');
@@ -320,11 +340,12 @@ try {
         } elseif ($action==='addresses' && $method==='GET') {
             $result=query($db,'SELECT id,label,address_line AS address,city,pincode FROM store_addresses WHERE customer_id=? ORDER BY id',[$uid])->fetchAll();
         } elseif ($action==='add-address' && $method==='POST') {
-            $result=['id'=>bin2hex(random_bytes(16)),'label'=>field($input,'label',40),'address'=>field($input,'address',500),
+            $result=['label'=>field($input,'label',40),'address'=>field($input,'address',500),
                      'city'=>field($input,'city',120),'pincode'=>field($input,'pincode',6)];
             if (!preg_match('/^[1-9][0-9]{5}$/D',$result['pincode'])) failRequest(422,'Check the PIN code.');
-            query($db,'INSERT INTO store_addresses(id,label,address_line,city,pincode,customer_id) VALUES(?,?,?,?,?,?)',
-                [...array_values($result),$uid]);
+            $db->beginTransaction();
+            $result = saveAddress($db, $uid, $result);
+            $db->commit();
         } elseif ($action==='remove-address' && $method==='POST') {
             query($db,'DELETE FROM store_addresses WHERE id=? AND customer_id=?',[field($input,'id',36),$uid]);
             $result=['success'=>true];
@@ -356,7 +377,9 @@ try {
         }
         unset($row);
         foreach (query($db,'SELECT i.order_id,i.product_id,i.product_name AS product_name_snapshot,i.weight_label AS selected_weight,
-            i.unit_paise/100 AS unit_price,i.quantity FROM store_order_items i JOIN store_orders o ON o.id=i.order_id '.$itemWhere,$args) as $item) {
+            i.unit_paise/100 AS unit_price,i.quantity,
+            (SELECT ph.file_path FROM store_photos ph WHERE ph.product_id=i.product_id
+             ORDER BY ph.display_order,ph.id LIMIT 1) AS image_url FROM store_order_items i JOIN store_orders o ON o.id=i.order_id '.$itemWhere,$args) as $item) {
             if (isset($indices[$item['order_id']])) $result[$indices[$item['order_id']]]['order_items'][]=$item;
         }
     } elseif ($method === 'POST' && $action === 'checkout') {

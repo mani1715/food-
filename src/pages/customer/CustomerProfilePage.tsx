@@ -1,8 +1,9 @@
+import { LocationDetectorBar } from '../../components/LocationDetectorBar';
 import { signOutUser } from '../../lib/supabase/auth';
 import { hostingerStoreEnabled } from '../../lib/hostinger/store';
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ShoppingBag, Heart, MapPin, Edit2, LogOut, X, Plus, Trash2, Home, Briefcase, Check, Navigation } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -35,12 +36,20 @@ export const CustomerProfilePage: React.FC = () => {
   }, [userProfile.name, userProfile.email, userProfile.phone]);
 
   // Address Add Modal State
+  const [params, setParams] = useSearchParams();
   const [showAddAddressModal, setShowAddAddressModal] = useState(false);
+  React.useEffect(() => {
+    if (params.get('address') === 'new') {
+      setShowAddAddressModal(true);
+      setParams({}, { replace: true });
+    }
+  }, [params, setParams]);
   const [newLabel, setNewLabel] = useState<'Home' | 'Work' | 'Other'>('Home');
   const [newAddress, setNewAddress] = useState('');
-  const [newCity, setNewCity] = useState('Hyderabad');
-  const [newPincode, setNewPincode] = useState('500033');
-  const [isDetecting, setIsDetecting] = useState(false);
+  const [newCity, setNewCity] = useState('');
+  const [newPincode, setNewPincode] = useState('');
+  const [addressError, setAddressError] = useState('');
+  const [savingAddress, setSavingAddress] = useState(false);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -59,76 +68,26 @@ export const CustomerProfilePage: React.FC = () => {
     }
   };
 
-  // Auto-Detect GPS Location for Add Address Form
-  const handleAutoDetectLocation = () => {
-    if (!('geolocation' in navigator)) {
-      addToast('GPS Error', 'Geolocation is not supported by your browser.', 'error');
-      return;
-    }
-
-    setIsDetecting(true);
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        try {
-          const { latitude, longitude } = pos.coords;
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}&zoom=18&addressdetails=1`
-          );
-          const data = await res.json();
-          const addr = data.address || {};
-
-          const detectedCity =
-            addr.city ||
-            addr.town ||
-            addr.village ||
-            addr.municipality ||
-            addr.suburb ||
-            addr.district ||
-            'Hyderabad';
-
-          const detectedPincode = addr.postcode || '500001';
-
-          const detectedStreet = [
-            addr.road,
-            addr.suburb,
-            addr.neighbourhood,
-            addr.residential,
-          ]
-            .filter(Boolean)
-            .join(', ') || data.display_name?.split(',').slice(0, 2).join(',') || 'Current Location';
-
-          setNewAddress(detectedStreet);
-          setNewCity(detectedCity);
-          setNewPincode(detectedPincode);
-
-          addToast('Location Detected!', `Auto-filled details for ${detectedCity}, ${detectedPincode}.`, 'success');
-        } catch (err) {
-          addToast('Detection Failed', 'Please enter your address details manually.', 'error');
-        } finally {
-          setIsDetecting(false);
-        }
-      },
-      () => {
-        setIsDetecting(false);
-        addToast('Permission Denied', 'Please allow GPS location or enter details manually.', 'info');
-      },
-      { timeout: 10000, enableHighAccuracy: true }
-    );
-  };
-
   const handleAddAddressSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newAddress.trim() || !newCity.trim() || !newPincode.trim()) return;
-
-    try { await addLocation({
-      label: newLabel,
-      address: newAddress,
-      city: newCity,
-      pincode: newPincode,
-    }); } catch { addToast('Address could not be saved', 'Please check the address and try again.', 'error'); return; }
-
-    setShowAddAddressModal(false);
-    setNewAddress('');
+    if (savingAddress) return;
+    if (!newAddress.trim() || !newCity.trim() || !/^[1-9]\d{5}$/.test(newPincode)) {
+      setAddressError('Enter your street, city and six-digit PIN code.');
+      return;
+    }
+    setSavingAddress(true);
+    try {
+      await addLocation({ label: newLabel, address: newAddress.trim(), city: newCity.trim(), pincode: newPincode });
+      setShowAddAddressModal(false);
+      setNewAddress('');
+      setNewCity('');
+      setNewPincode('');
+      setAddressError('');
+    } catch (error) {
+      setAddressError(error instanceof Error ? error.message : 'Please try saving again.');
+    } finally {
+      setSavingAddress(false);
+    }
   };
 
   const menuOptions = [
@@ -295,12 +254,12 @@ export const CustomerProfilePage: React.FC = () => {
       {/* Edit Profile Modal */}
       <AnimatePresence>
         {isEditing && (
-          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[150] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white border border-neutral-200 rounded-3xl max-w-md w-full p-6 shadow-modal space-y-6 text-left"
+              className="bg-white border border-neutral-200 rounded-3xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 shadow-modal space-y-5 text-left"
             >
               <div className="flex items-center justify-between border-b pb-3">
                 <h3 className="text-lg font-bold text-black">Edit Customer Profile</h3>
@@ -350,12 +309,12 @@ export const CustomerProfilePage: React.FC = () => {
       {/* Add New Address Modal with Detect Location Option */}
       <AnimatePresence>
         {showAddAddressModal && (
-          <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[150] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white border border-neutral-200 rounded-3xl max-w-md w-full p-6 shadow-modal space-y-6 text-left"
+              className="bg-white border border-neutral-200 rounded-3xl max-w-md w-full max-h-[90dvh] overflow-y-auto p-5 shadow-modal space-y-5 text-left"
             >
               <div className="flex items-center justify-between border-b pb-3">
                 <h3 className="text-lg font-extrabold text-black">Add Delivery Address</h3>
@@ -364,22 +323,11 @@ export const CustomerProfilePage: React.FC = () => {
                 </button>
               </div>
 
-              {/* Detect Location Trigger Bar */}
-              <div className="p-3.5 bg-neutral-50 rounded-2xl border border-neutral-200 flex items-center justify-between gap-3">
-                <div className="text-xs">
-                  <span className="font-extrabold text-black block">📍 Auto-Fill via GPS</span>
-                  <span className="text-[11px] text-neutral-500">Detect current location & fill fields automatically</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleAutoDetectLocation}
-                  disabled={isDetecting}
-                  className="px-3 py-2 bg-black text-white text-xs font-extrabold rounded-xl hover:bg-neutral-800 transition-all flex items-center gap-1.5 shadow-subtle cursor-pointer shrink-0"
-                >
-                  <Navigation className={`w-3.5 h-3.5 ${isDetecting ? 'animate-spin' : ''}`} />
-                  <span>{isDetecting ? 'Detecting...' : 'Detect Location'}</span>
-                </button>
-              </div>
+              <LocationDetectorBar onDetect={place => {
+                setNewAddress(place.address);
+                setNewCity(place.city);
+                setNewPincode(place.pincode);
+              }} />
 
               <form onSubmit={handleAddAddressSubmit} className="space-y-4 text-xs font-bold">
 
@@ -434,15 +382,17 @@ export const CustomerProfilePage: React.FC = () => {
                       type="text"
                       required
                       value={newPincode}
-                      onChange={(e) => setNewPincode(e.target.value)}
+                      inputMode="numeric" maxLength={6}
+                      onChange={(e) => setNewPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                       placeholder="500033"
                       className="w-full p-3 rounded-2xl border border-neutral-300 font-mono"
                     />
                   </div>
                 </div>
 
-                <button type="submit" className="w-full py-3.5 bg-black text-white text-xs font-extrabold rounded-2xl shadow-subtle cursor-pointer">
-                  Save Delivery Address
+                {addressError && <p role="alert" className="text-red-700">{addressError}</p>}
+                <button disabled={savingAddress} type="submit" className="w-full py-3.5 bg-black text-white text-xs font-extrabold rounded-2xl shadow-subtle cursor-pointer">
+                  {savingAddress ? 'Saving…' : 'Save Delivery Address'}
                 </button>
               </form>
             </motion.div>

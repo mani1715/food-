@@ -185,10 +185,7 @@ export const ProductsManagementTab: React.FC = () => {
   const [newOutOfStock, setNewOutOfStock] = useState<boolean>(false);
   const [newIsHidden, setNewIsHidden] = useState<boolean>(false);
   const [newStatusReason, setNewStatusReason] = useState<string>('');
-  const [newGallery, setNewGallery] = useState<string[]>([
-    'https://images.unsplash.com/photo-1626777552726-4a6b54c97e46?q=80&w=800&auto=format&fit=crop',
-    'https://images.unsplash.com/photo-1589301760014-d929f3979dbc?q=80&w=800&auto=format&fit=crop',
-  ]);
+  const [newGallery, setNewGallery] = useState<string[]>([]);
   const [newIsVeg, setNewIsVeg] = useState(true);
   const [newIsBestSeller, setNewIsBestSeller] = useState(false);
   const [newIsNewArrival, setNewIsNewArrival] = useState(true);
@@ -452,7 +449,11 @@ export const ProductsManagementTab: React.FC = () => {
     if (!newName.trim()) return;
 
     const newProdId = `prod-${Date.now()}`;
-    const primaryImg = newGallery[0] || 'https://images.unsplash.com/photo-1626777552726-4a6b54c97e46?q=80&w=800&auto=format&fit=crop';
+    const primaryImg = newGallery[0];
+    if (!primaryImg) {
+      addToast('Photo required', 'Upload a photo of this product before saving.', 'error');
+      return;
+    }
 
     // Add any remaining text in ingredient input
     let finalIngredients = [...newIngredientsList];
@@ -508,6 +509,10 @@ export const ProductsManagementTab: React.FC = () => {
     e.preventDefault();
     if (!editingProduct) return;
 
+    if (editingProduct.gallery?.length === 0) {
+      addToast('Photo required', 'Choose a main photo before saving.', 'error');
+      return;
+    }
     let finalIngredients = [...editIngredientsList];
     if (editIngredientInput.trim()) {
       finalIngredients.push(editIngredientInput.trim());
@@ -521,7 +526,7 @@ export const ProductsManagementTab: React.FC = () => {
       price: editingProduct.weightOptions[0]?.price || editingProduct.price,
       rating: editingProduct.rating,
       reviewsCount: editingProduct.reviewsCount,
-      image: editingProduct.image,
+      image: editingProduct.gallery?.[0] || editingProduct.image,
       gallery: editingProduct.gallery,
       description: editingProduct.description,
       ingredients: finalIngredients.length > 0 ? finalIngredients : undefined,
@@ -2205,7 +2210,7 @@ export const ProductsManagementTab: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setNewGallery(newGallery.filter((_, i) => i !== idx))}
-                        className="absolute top-1 right-1 bg-black/80 text-white p-1 rounded-md opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                        className="absolute top-1 right-1 bg-black/80 text-white p-1 rounded-md cursor-pointer"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -2741,9 +2746,16 @@ export const ProductsManagementTab: React.FC = () => {
                   {(editingProduct.gallery || [editingProduct.image]).map((imgUrl, idx) => (
                     <div key={idx} className="relative group rounded-xl overflow-hidden aspect-square border border-neutral-300 bg-white">
                       <img src={imgUrl} alt={`Preview ${idx + 1}`} className="w-full h-full object-cover" />
-                      {idx === 0 && <span className="absolute top-1 left-1 bg-black text-white text-[8px] font-extrabold px-1.5 py-0.5 rounded-md">Main</span>}
+                      {idx === 0 ? <span className="absolute top-1 left-1 bg-black text-white text-xs px-2 rounded">Main</span> : (
+                        <button type="button" className="absolute bottom-1 inset-x-1 bg-black/80 text-white text-xs rounded py-1"
+                          onClick={() => setEditingProduct({ ...editingProduct, image: imgUrl,
+                            gallery: [imgUrl, ...(editingProduct.gallery ?? []).filter(photo => photo !== imgUrl)] })}>
+                          Make main
+                        </button>
+                      )}
                       <button
                         type="button"
+                        aria-label="Remove photo"
                         onClick={() => {
                           const currentGallery = editingProduct.gallery || [editingProduct.image];
                           const newGal = currentGallery.filter((_, i) => i !== idx);
@@ -2753,7 +2765,7 @@ export const ProductsManagementTab: React.FC = () => {
                             image: newGal[0] || editingProduct.image,
                           });
                         }}
-                        className="absolute top-1 right-1 bg-black/80 text-white p-1 rounded-md opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                        className="absolute top-1 right-1 bg-black/80 text-white p-1 rounded-md cursor-pointer"
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -2762,15 +2774,15 @@ export const ProductsManagementTab: React.FC = () => {
                 </div>
 
                 <DragDropImagePicker
-                  label="Add / Replace Product Photos"
+                  label="Upload photos • First new photo becomes main"
                   value=""
                   onChange={(url) => {
                     if (url) {
                       const currentGallery = editingProduct.gallery || [editingProduct.image];
                       setEditingProduct({
                         ...editingProduct,
-                        gallery: [...currentGallery, url],
-                        image: currentGallery.length === 0 ? url : editingProduct.image,
+                        gallery: [...new Set([url, ...currentGallery])],
+                        image: url,
                       });
                     }
                   }}
@@ -2780,7 +2792,8 @@ export const ProductsManagementTab: React.FC = () => {
                       const currentGallery = editingProduct.gallery || [editingProduct.image];
                       setEditingProduct({
                         ...editingProduct,
-                        gallery: [...currentGallery, ...urls],
+                        gallery: [...new Set([...urls, ...currentGallery])],
+                        image: urls[0],
                       });
                     }
                   }}
