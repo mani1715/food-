@@ -1,3 +1,4 @@
+import type { OrderRows } from './useStaffOrders';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
@@ -57,8 +58,8 @@ const COURIER_PRESETS = [
   'Aishu Foods Local Delivery',
 ];
 
-export const ShippingManagementTab: React.FC = () => {
-  const { orders, products, addToast } = useApp();
+export const ShippingManagementTab: React.FC<OrderRows> = ({ orders }) => {
+  const { products, addToast } = useApp();
 
   const [shipments, setShipments] = useState<DbShipment[]>([]);
   const [shippingSettings, setShippingSettings] = useState<ShippingSettings | null>(null);

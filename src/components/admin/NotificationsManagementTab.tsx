@@ -1,3 +1,4 @@
+import type { OrderRows } from './useStaffOrders';
 import React, { useState, useMemo, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import {
@@ -22,8 +23,8 @@ import {
 } from 'lucide-react';
 import { AdminTimeframe, getTodayDateStr, getYesterdayDateStr, formatDisplayDate, isDateMatch, getLocalDateStr } from '../../utils/dateFilters';
 
-export const NotificationsManagementTab: React.FC = () => {
-  const { products, updateProduct, restockProduct, destockProduct, setProductStock, orders } = useApp();
+export const NotificationsManagementTab: React.FC<OrderRows> = ({ orders }) => {
+  const { products, updateProduct, restockProduct, destockProduct, setProductStock } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState<'all' | 'low' | 'out'>('all');
 
@@ -63,6 +64,7 @@ export const NotificationsManagementTab: React.FC = () => {
   // -------------------------------------------------------------
   const filteredLogOrders = useMemo(() => {
     return orders.filter((ord) => {
+      if (ord.status === 'Cancelled') return false;
       // Date Filter
       const matchDate = isDateMatch(ord.date, logTimeframe, logSelectedDate);
       if (!matchDate) return false;

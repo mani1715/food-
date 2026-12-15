@@ -66,3 +66,55 @@ test('customer profile uses only the current identity and has no sample defaults
   assert.equal(own.name, 'Test Customer');
   assert.equal(own.joinedDate, 'December 2026');
 });
+
+test('Hostinger admin renders the staff order and active count, never the open customer session', async () => {
+  const row = {
+    id: 'qa1', order_number: 'Aishu-qa1', order_status: 'placed', payment_method: 'COD',
+    payment_status: 'pending', created_at: '2026-12-15 10:00:00', grand_total: '149.00',
+    customer_name: 'Staff visible customer', customer_phone: '9000000000',
+    delivery_address_json: { address: 'QA street', city: 'Test', pincode: '520001' },
+    order_items: [{ product_name_snapshot: 'Test pickle', product_category: 'Pickles',
+      product_id: 'qa', selected_weight: '250g', quantity: 1, unit_price: '100' }],
+  };
+  const api = { hostingerStoreEnabled: true, storeRequest: async action => {
+    assert.equal(action, 'staff-orders');
+    return [row];
+  } };
+  const { fetchAllOrders } = loadComponent('src/lib/supabase/orders.ts', {
+    './client': {}, '../hostinger/store': api,
+  });
+  const orders = await fetchAllOrders(true);
+  assert.equal(orders[0].items[0].product.category, 'Pickles');
+  const mocks = {
+    '../../context/AppContext': { useApp: () => ({
+      products: [], orders: [{ orderNumber: 'private-history' }],
+      isAdminAuthenticated: true, currentAdminRole: 'admin', currentAdminIdentity: { userId: 'staff1' },
+      hasPermission: () => true, hasTabAccess: () => true,
+    }) },
+    'react-router-dom': { useNavigate: () => () => {}, useSearchParams: () => [new URLSearchParams('tab=orders')] },
+    '../../lib/hostinger/store': api,
+    '../../components/admin/useStaffOrders': { useStaffOrders: id => {
+      assert.equal(id, 'staff1');
+      return { orders, refresh: async () => {} };
+    } },
+    '../../utils/dateFilters': loadComponent('src/utils/dateFilters.ts', {}),
+    './OrderPrintInvoiceModal': { OrderPrintInvoiceModal: () => null },
+  };
+  for (const tab of ['Analytics','Products','Notifications','Banners','Featured','Discounts','Settings','Shipping']) {
+    mocks['../../components/admin/' + tab + 'ManagementTab'] = {};
+  }
+  mocks['../../components/admin/AdminProfileTab'] = {};
+  mocks['../../components/admin/AdminLoginModal'] = {};
+  mocks['../../components/admin/OrdersManagementTab'] = loadComponent('src/components/admin/OrdersManagementTab.tsx', mocks);
+  const { AdminDashboardPage } = loadComponent('src/pages/admin/AdminDashboardPage.tsx', mocks);
+  const render = () => renderToStaticMarkup(React.createElement(AdminDashboardPage));
+  const html = render();
+  for (const label of ['Aishu-qa1', 'Staff visible customer', '9000000000', '1 Orders', 'Refresh orders']) {
+    assert.ok(html.includes(label), label);
+  }
+  assert.ok(!html.includes('private-history'));
+  mocks['../../components/admin/useStaffOrders'].useStaffOrders = () => ({ error: 'Permission denied', orders: [] });
+  const denied = render();
+  assert.match(denied, /Permission denied/);
+  assert.doesNotMatch(denied, /private-history|Staff visible customer|0 Orders/);
+});

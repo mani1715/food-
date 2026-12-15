@@ -377,9 +377,9 @@ try {
         }
         unset($row);
         foreach (query($db,'SELECT i.order_id,i.product_id,i.product_name AS product_name_snapshot,i.weight_label AS selected_weight,
-            i.unit_paise/100 AS unit_price,i.quantity,
+            i.unit_paise/100 AS unit_price,i.quantity,p.category AS product_category,
             (SELECT ph.file_path FROM store_photos ph WHERE ph.product_id=i.product_id
-             ORDER BY ph.display_order,ph.id LIMIT 1) AS image_url FROM store_order_items i JOIN store_orders o ON o.id=i.order_id '.$itemWhere,$args) as $item) {
+             ORDER BY ph.display_order,ph.id LIMIT 1) AS image_url FROM store_order_items i JOIN store_orders o ON o.id=i.order_id LEFT JOIN store_products p ON p.id=i.product_id '.$itemWhere,$args) as $item) {
             if (isset($indices[$item['order_id']])) $result[$indices[$item['order_id']]]['order_items'][]=$item;
         }
     } elseif ($method === 'POST' && $action === 'checkout') {

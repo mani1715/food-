@@ -1,7 +1,7 @@
+import type { OrderRows } from './useStaffOrders';
 import React, { useState, useMemo, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { hostingerStoreEnabled, storeRequest } from '../../lib/hostinger/store';
-import { fetchAllOrders } from '../../lib/supabase/orders';
 import { Order, CartItem } from '../../types';
 import {
   Search,
@@ -87,23 +87,13 @@ const COURIER_PARTNERS = [
   'Aishu Foods Local Delivery',
 ];
 
-export const OrdersManagementTab: React.FC = () => {
-  const { orders: contextOrders, updateOrderStatus, updatePaymentStatus, cancelOrder, addToast } = useApp();
+export const OrdersManagementTab: React.FC<OrderRows & { refresh: () => Promise<void> }> = ({ orders, refresh }) => {
+  const { updateOrderStatus, updatePaymentStatus, cancelOrder, addToast } = useApp();
 
-  const [staffOrders, setStaffOrders] = useState<Order[]>([]);
-  const [loadError, setLoadError] = useState('');
-  const orders = hostingerStoreEnabled ? staffOrders : contextOrders;
-  React.useEffect(() => {
-    if (!hostingerStoreEnabled) return;
-    let active = true;
-    fetchAllOrders(true).then(rows => { if (active) setStaffOrders(rows); })
-      .catch(error => { if (active) setLoadError(error.message); });
-    return () => { active = false; };
-  }, []);
   const persistStaffEdit = async (body: { id: string; status: Order['orderStatus']; payment?: Order['paymentStatus']; notes?: string; days?: number }) => {
     try {
       await storeRequest('staff-edit-order', { ...body, reason: body.notes || 'Cancelled by store administrator' });
-      setStaffOrders(await fetchAllOrders(true));
+      await refresh();
       return true;
     } catch (error) {
       addToast('Order update failed', error instanceof Error ? error.message : 'Reload and try again.', 'error');
@@ -151,6 +141,8 @@ export const OrdersManagementTab: React.FC = () => {
       const matchSearch =
         !q ||
         o.orderNumber.toLowerCase().includes(q) ||
+        o.customerEmail?.toLowerCase().includes(q) ||
+        o.deliveryAddress.pincode?.includes(q) ||
         (o.trackingCode && o.trackingCode.toLowerCase().includes(q)) ||
         o.deliveryAddress.address.toLowerCase().includes(q) ||
         (o.deliveryAddress.city && o.deliveryAddress.city.toLowerCase().includes(q)) ||
@@ -191,9 +183,9 @@ export const OrdersManagementTab: React.FC = () => {
   const handleStartEdit = (order: Order) => {
     setEditingOrderId(order.id);
     setEditStatus(order.orderStatus || 'placed');
-    setEditPaymentStatus(order.paymentStatus || 'completed');
+    setEditPaymentStatus(order.paymentStatus || 'pending');
     setEditNotes(order.adminNotes || '');
-    setEditDeliveryDays(order.deliveryDays || 3);
+    setEditDeliveryDays(order.deliveryDays ?? 3);
   };
 
   const handleSaveEdit = async (orderId: string) => {
@@ -220,7 +212,7 @@ export const OrdersManagementTab: React.FC = () => {
     if (nextStatus === 'shipped') {
       setShippingModalOrder(order);
       setSelectedCourier(order.courierPartner || 'Delhivery Logistics');
-      setTrackingNumberInput(order.trackingCode || `TRK-${Math.floor(100000 + Math.random() * 900000)}`);
+      setTrackingNumberInput(order.trackingCode || '');
       return;
     }
     if (hostingerStoreEnabled) {
@@ -368,7 +360,7 @@ export const OrdersManagementTab: React.FC = () => {
     addToast('Report Downloaded 📥', `Orders CSV report for ${getTimeframeLabel()} generated successfully.`, 'success');
   };
 
-  if (loadError) return <p role="alert">Could not load orders. {loadError}</p>;
+
   return (
     <div className="space-y-6 text-left">
       
@@ -475,7 +467,7 @@ export const OrdersManagementTab: React.FC = () => {
         </div>
 
         <div className="bg-neutral-50 border border-neutral-200 rounded-3xl p-5 shadow-subtle space-y-1">
-          <span className="text-[10px] font-extrabold uppercase tracking-widest text-neutral-400">Filtered Sales Revenue</span>
+          <span className="text-[10px] font-extrabold uppercase tracking-widest text-neutral-400">Order value excluding cancellations</span>
           <p className="text-2xl font-extrabold text-black font-mono">₹{totalRevenue.toLocaleString('en-IN')}</p>
           <p className="text-xs text-neutral-500">Excludes cancelled orders</p>
         </div>
@@ -666,7 +658,7 @@ export const OrdersManagementTab: React.FC = () => {
                             <span className="text-[10px] font-bold text-neutral-500">{ord.paymentMethod || 'UPI'}</span>
                             <span
                               className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full ${
-                                ord.paymentStatus === 'completed'
+                                ord.paymentStatus === 'completed' || ord.paymentStatus === 'cod_collected'
                                   ? 'bg-emerald-100 text-emerald-800'
                                   : ord.paymentStatus === 'refunded'
                                   ? 'bg-purple-100 text-purple-800'
@@ -708,8 +700,14 @@ export const OrdersManagementTab: React.FC = () => {
                               >
                                 <option value="completed">Completed</option>
                                 <option value="pending">Pending</option>
-                                <option value="failed">Failed</option>
-                                <option value="refunded">Refunded</option>
+                                {hostingerStoreEnabled ? <>
+                                  <option value="cod">COD</option>
+                                  <option value="cod_pending">COD pending</option>
+                                  <option value="cod_collected">COD collected</option>
+                                </> : <>
+                                  <option value="failed">Failed</option>
+                                  <option value="refunded">Refunded</option>
+                                </>}
                               </select>
                             </div>
 

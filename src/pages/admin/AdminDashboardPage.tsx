@@ -1,3 +1,5 @@
+import { useStaffOrders } from '../../components/admin/useStaffOrders';
+import { hostingerStoreEnabled } from '../../lib/hostinger/store';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useApp } from '../../context/AppContext';
@@ -49,9 +51,15 @@ export const AdminDashboardPage: React.FC = () => {
     hasTabAccess,
     logoutAdmin,
     products,
-    orders,
+    orders: legacyOrders,
+    hasPermission,
     siteLogo,
   } = useApp();
+
+  const staffId = !adminAuthLoading && isAdminAuthenticated && hasPermission('orders.read')
+    ? currentAdminIdentity?.userId : undefined;
+  const { orders, loading, error, refresh } = useStaffOrders(staffId, legacyOrders);
+  const activeCount = loading || error ? undefined : orders.filter(o => o.status === 'Active').length;
 
   const alertStockCount = products.filter((p) => (p.inventoryCount ?? 100) < 10 || p.outOfStock).length;
 
@@ -59,7 +67,7 @@ export const AdminDashboardPage: React.FC = () => {
     { id: 'analytics' as AdminTab, label: 'Analytics & Insights', icon: <BarChart3 className="w-4 h-4" /> },
     { id: 'notifications' as AdminTab, label: 'Notifications & Stock', icon: <Bell className="w-4 h-4" />, badge: alertStockCount > 0 ? `${alertStockCount}` : undefined },
     { id: 'products' as AdminTab, label: 'Product Catalog', icon: <Package className="w-4 h-4" /> },
-    { id: 'orders' as AdminTab, label: 'Orders & Fulfillment', icon: <ShoppingBag className="w-4 h-4" />, badge: orders.filter((o) => o.status === 'Active').length },
+    { id: 'orders' as AdminTab, label: 'Orders & Fulfillment', icon: <ShoppingBag className="w-4 h-4" />, badge: activeCount },
     { id: 'shipping' as AdminTab, label: 'Shipping & Logistics', icon: <Truck className="w-4 h-4" /> },
     { id: 'banners' as AdminTab, label: 'Banners & Header Text', icon: <ImageIcon className="w-4 h-4" /> },
     { id: 'bestsellers' as AdminTab, label: 'Featured & Festival', icon: <Star className="w-4 h-4" /> },
@@ -249,7 +257,7 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
           <div>
             <span className="text-[10px] text-neutral-400 font-sans block font-bold uppercase">Active Orders</span>
-            <span className="font-extrabold text-black text-sm">{orders.filter((o) => o.status === 'Active').length} Orders</span>
+            <span className="font-extrabold text-black text-sm">{activeCount === undefined ? (loading ? 'Loading...' : 'Unavailable') : activeCount + ' Orders'}</span>
           </div>
 
           {/* Go to Store Homepage Button */}
@@ -351,12 +359,19 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
 
         {/* Tab Content Panel */}
-        <div className="lg:col-span-9 min-h-[500px]">
-          {activeTab === 'analytics' && <AnalyticsManagementTab />}
-          {activeTab === 'notifications' && <NotificationsManagementTab />}
+        <div key={staffId || 'no-orders'} className="lg:col-span-9 min-h-[500px]">
+          {hostingerStoreEnabled && ['orders','analytics','notifications','shipping'].includes(activeTab) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4 text-sm">
+              {error ? <span role="alert">Could not load store orders. {error}</span>
+                : <span role="status">{loading ? 'Loading store orders...' : 'Orders refresh every 30 seconds while this page is visible.'}</span>}
+              {staffId && <button type="button" className="rounded-full border px-4 py-2 font-semibold" onClick={() => void refresh()}>Refresh orders</button>}
+            </div>
+          )}
+          {activeTab === 'analytics' && hasTabAccess('analytics') && !loading && !error && <AnalyticsManagementTab orders={orders} />}
+          {activeTab === 'notifications' && hasTabAccess('notifications') && <NotificationsManagementTab orders={orders} />}
           {activeTab === 'products' && <ProductsManagementTab />}
-          {activeTab === 'orders' && <OrdersManagementTab />}
-          {activeTab === 'shipping' && <ShippingManagementTab />}
+          {activeTab === 'orders' && hasTabAccess('orders') && !loading && !error && <OrdersManagementTab orders={orders} refresh={refresh} />}
+          {activeTab === 'shipping' && hasTabAccess('shipping') && !loading && !error && <ShippingManagementTab orders={orders} />}
           {activeTab === 'banners' && <BannersManagementTab />}
           {activeTab === 'bestsellers' && <FeaturedManagementTab />}
           {activeTab === 'discounts' && <DiscountsManagementTab />}

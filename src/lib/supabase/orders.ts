@@ -160,11 +160,11 @@ export const createOrderInDb = async (
     orderNumber: result.order_number || result.order_id,
     paymentSessionToken: result.payment_session_token,
     trackingCode: result.tracking_code,
-    date: result.created_at ? result.created_at.split('T')[0] : new Date().toISOString().split('T')[0],
+    date: result.created_at ? result.created_at.slice(0, 10) : new Date().toISOString().split('T')[0],
     items: cartItems,
     subtotal: Number(result.subtotal),
     deliveryFee: Number(result.delivery_fee),
-    discount: Number(result.discount_amount),
+    discount: Number(result.discount_amount ?? 0),
     total: Number(result.grand_total),
     status: 'Active',
     orderStatus: result.order_status || 'placed',
@@ -207,6 +207,7 @@ export const fetchAllOrders = async (staff = false, customerId?: string): Promis
     return [];
   }
 
+  if (hostingerStoreEnabled && !Array.isArray(data)) throw new Error('Invalid store order response.');
   if (!data) return [];
 
   return data.map((o: any) => {
@@ -216,7 +217,7 @@ export const fetchAllOrders = async (staff = false, customerId?: string): Promis
         product: {
           id: i.product_id || 'prod-custom',
           name: i.product_name_snapshot,
-          category: 'General',
+          category: i.product_category || 'General',
           price: Number(i.unit_price),
           rating: 5.0,
           reviewsCount: 1,
@@ -251,7 +252,7 @@ export const fetchAllOrders = async (staff = false, customerId?: string): Promis
       total: Number(o.grand_total || 0),
       status: mainStatus,
       orderStatus: o.order_status || 'placed',
-      paymentStatus: o.payment_status || 'completed',
+      paymentStatus: o.payment_status || 'pending',
       deliveryAddress: o.delivery_address_json || {
         id: '', label: 'Address unavailable', address: '', city: '', pincode: '',
       },

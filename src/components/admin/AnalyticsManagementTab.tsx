@@ -1,8 +1,6 @@
+import type { OrderRows } from './useStaffOrders';
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
-import { fetchAllOrders } from '../../lib/supabase/orders';
-import { hostingerStoreEnabled } from '../../lib/hostinger/store';
-import type { Order } from '../../types';
 import {
   TrendingUp,
   ShoppingBag,
@@ -22,30 +20,18 @@ import {
 
 import { AdminTimeframe, getTodayDateStr, getYesterdayDateStr, formatDisplayDate, isDateMatch } from '../../utils/dateFilters';
 
-export const AnalyticsManagementTab: React.FC = () => {
+export const AnalyticsManagementTab: React.FC<OrderRows> = ({ orders }) => {
   const {
     products,
     categories,
-    orders: customerOrders,
     addToast,
   } = useApp();
-  const [staffOrders, setStaffOrders] = useState<Order[] | null>(null);
-  const [loadError, setLoadError] = useState('');
-  React.useEffect(() => {
-    if (!hostingerStoreEnabled) return;
-    let mounted = true;
-    fetchAllOrders(true).then(rows => { if (mounted) setStaffOrders(rows); })
-      .catch(() => { if (mounted) setLoadError('Could not load store orders for this report.'); });
-    return () => { mounted = false; };
-  }, []);
-  const orders = hostingerStoreEnabled ? staffOrders ?? [] : customerOrders;
-
   const [timeRange, setTimeRange] = useState<AdminTimeframe>('all');
   const [selectedDate, setSelectedDate] = useState<string>('');
 
   // Filter orders based on selected date calendar picker or quick time range
   const filteredOrders = useMemo(() => {
-    return orders.filter((order) => isDateMatch(order.date, timeRange, selectedDate));
+    return orders.filter((order) => order.status !== 'Cancelled' && isDateMatch(order.date, timeRange, selectedDate));
   }, [orders, timeRange, selectedDate]);
 
   // Analytical Metrics Calculation
@@ -128,7 +114,7 @@ export const AnalyticsManagementTab: React.FC = () => {
   const citySales = useMemo(() => {
     const map: Record<string, number> = {};
     filteredOrders.forEach((order) => {
-      const city = order.deliveryAddress?.city || 'Hyderabad';
+      const city = order.deliveryAddress?.city || 'Unknown';
       map[city] = (map[city] || 0) + 1;
     });
     return Object.entries(map)
@@ -165,8 +151,6 @@ export const AnalyticsManagementTab: React.FC = () => {
     }, 400);
   };
 
-  if (loadError) return <p role="alert">{loadError}</p>;
-  if (hostingerStoreEnabled && staffOrders === null) return <p role="status">Loading store orders…</p>;
   return (
     <div className="space-y-8 print:p-0 text-left">
       
@@ -177,7 +161,7 @@ export const AnalyticsManagementTab: React.FC = () => {
             <BarChart3 className="w-5 h-5 text-black" />
             <h2 className="text-xl font-extrabold text-black tracking-tight">Store Analytics & Revenue Insights</h2>
           </div>
-          <p className="text-xs text-neutral-500 mt-1">Real-time revenue, order fulfillment, regional metrics & payment gateway breakdown.</p>
+          <p className="text-xs text-neutral-500 mt-1">Excludes cancelled orders. Order value includes COD amounts awaiting collection.</p>
         </div>
 
         <div className="flex items-center flex-wrap gap-2">
@@ -319,10 +303,10 @@ export const AnalyticsManagementTab: React.FC = () => {
       {/* KPI Cards Grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         
-        {/* Total Gross Revenue */}
+        {/* Order value */}
         <div className="bg-white p-5 rounded-3xl border border-neutral-200 shadow-subtle space-y-3 relative overflow-hidden group hover:border-black transition-all">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-extrabold uppercase tracking-widest text-neutral-400">Total Gross Revenue</span>
+            <span className="text-[10px] font-extrabold uppercase tracking-widest text-neutral-400">Order value</span>
             <div className="w-9 h-9 rounded-2xl bg-neutral-100 text-black flex items-center justify-center font-bold">
               ₹
             </div>
